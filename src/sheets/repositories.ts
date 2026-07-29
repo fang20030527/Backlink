@@ -1,0 +1,263 @@
+import type {
+  BacklinkQueueRow,
+  DiscoveredDomainRow,
+  PublishedLogRow,
+  QueueStatus,
+} from '../core/models';
+import { assertTransition } from '../workflow/transitions';
+import {
+  decodeDiscoveredDomain,
+  decodeQueueRow,
+  encodeDiscoveredDomain,
+  encodePublishedLog,
+  encodeQueueRow,
+} from './codecs';
+import type { SheetsApi } from './schema';
+
+const QUEUE_SHEET = 'backlink_queue';
+const QUEUE_WIDTH = 13;
+const DEFAULT_LEASE_MS = 5 * 60 * 1_000;
+
+function isLeaseExpired(row: BacklinkQueueRow, now: Date): boolean {
+  if (!row.leaseUntil) return true;
+  const leaseTime = Date.parse(row.leaseUntil);
+  return Number.isNaN(leaseTime) || leaseTime <= now.getTime();
+}
+
+function isClaimable(row: BacklinkQueueRow, now: Date): boolean {
+  if (row.status === 'pending') return true;
+  return (
+    (row.status === 'claimed' || row.status === 'processing')
+    && isLeaseExpired(row, now)
+  );
+}
+
+interface IndexedQueueRow {
+  rowNumber: number;
+  value: BacklinkQueueRow;
+}
+
+export class QueueRepository {
+  constructor(
+    private readonly api: SheetsApi,
+    private readonly spreadsheetId: string,
+    private readonly leaseMs = DEFAULT_LEASE_MS,
+  ) {}
+
+  async upsert(rows: BacklinkQueueRow[]): Promise<void> {
+    const existing = await this.readIndexed();
+    const rowById = new Map(existing.map((item) => [item.value.id, item.rowNumber]));
+    const unique = new Map(rows.map((row) => [row.id, row]));
+
+    for (const row of unique.values()) {
+      const rowNumber = rowById.get(row.id);
+      if (rowNumber) {
+        await this.writeRow(rowNumber, row);
+      } else {
+        await this.api.appendValues(
+          this.spreadsheetId,
+          `${QUEUE_SHEET}!A:M`,
+          [encodeQueueRow(row)],
+        );
+      }
+    }
+  }
+
+  async claimNext(instanceId: string, now: Date): Promise<BacklinkQueueRow | null> {
+    const candidate = (await this.readIndexed())
+      .find((item) => isClaimable(item.value, now));
+    if (!candidate) return null;
+
+    const claimed: BacklinkQueueRow = {
+      ...candidate.value,
+      status: 'claimed',
+      claimedBy: instanceId,
+      leaseUntil: new Date(now.getTime() + this.leaseMs).toISOString(),
+      updatedAt: now.toISOString(),
+    };
+    await this.writeRow(candidate.rowNumber, claimed);
+
+    const confirmed = (await this.readIndexed())
+      .find((item) => item.value.id === claimed.id)?.value;
+    if (
+      confirmed?.status !== 'claimed'
+      || confirmed.claimedBy !== instanceId
+      || confirmed.leaseUntil !== claimed.leaseUntil
+    ) {
+      return null;
+    }
+    return confirmed;
+  }
+
+  async transition(
+    id: string,
+    from: QueueStatus,
+    to: QueueStatus,
+    patch: Partial<Pick<BacklinkQueueRow, 'skipReason' | 'claimedBy' | 'leaseUntil'>>,
+    now = new Date(),
+  ): Promise<BacklinkQueueRow> {
+    assertTransition(from, to);
+    const indexed = (await this.readIndexed()).find((item) => item.value.id === id);
+    if (!indexed || indexed.value.status !== from) {
+      throw new Error(`Queue row ${id} is not in expected state ${from}`);
+    }
+    const next: BacklinkQueueRow = {
+      ...indexed.value,
+      ...patch,
+      status: to,
+      updatedAt: now.toISOString(),
+    };
+    await this.writeRow(indexed.rowNumber, next);
+    return next;
+  }
+
+  private async readIndexed(): Promise<IndexedQueueRow[]> {
+    const rows = await this.api.readValues(
+      this.spreadsheetId,
+      `${QUEUE_SHEET}!A2:M`,
+    );
+    return rows
+      .filter((cells) => cells.length > 0 && cells[0])
+      .map((cells, index) => ({
+        rowNumber: index + 2,
+        value: decodeQueueRow(cells),
+      }));
+  }
+
+  private async writeRow(
+    rowNumber: number,
+    row: BacklinkQueueRow,
+  ): Promise<void> {
+    await this.api.writeValues(
+      this.spreadsheetId,
+      `${QUEUE_SHEET}!A${rowNumber}:M${rowNumber}`,
+      [encodeQueueRow(row).slice(0, QUEUE_WIDTH)],
+    );
+  }
+}
+
+export class PublishedLogRepository {
+  constructor(
+    private readonly api: SheetsApi,
+    private readonly spreadsheetId: string,
+  ) {}
+
+  async append(row: PublishedLogRow): Promise<void> {
+    await this.api.appendValues(
+      this.spreadsheetId,
+      'published_log!A:I',
+      [encodePublishedLog(row)],
+    );
+  }
+}
+
+export class DiscoveredDomainRepository {
+  constructor(
+    private readonly api: SheetsApi,
+    private readonly spreadsheetId: string,
+    private readonly leaseMs = DEFAULT_LEASE_MS,
+  ) {}
+
+  async upsert(rows: DiscoveredDomainRow[]): Promise<void> {
+    const existing = await this.readIndexed();
+    const rowById = new Map(existing.map((item) => [item.value.id, item.rowNumber]));
+    const unique = new Map(rows.map((row) => [row.id, row]));
+
+    for (const row of unique.values()) {
+      const rowNumber = rowById.get(row.id);
+      if (rowNumber) {
+        await this.writeRow(rowNumber, row);
+      } else {
+        await this.api.appendValues(
+          this.spreadsheetId,
+          'discovered_domains!A:K',
+          [encodeDiscoveredDomain(row)],
+        );
+      }
+    }
+  }
+
+  async claimNext(
+    instanceId: string,
+    now: Date,
+  ): Promise<DiscoveredDomainRow | null> {
+    const candidate = (await this.readIndexed()).find(({ value }) => (
+      value.status === 'new'
+      || (
+        value.status === 'claimed'
+        && (
+          !value.leaseUntil
+          || Date.parse(value.leaseUntil) <= now.getTime()
+        )
+      )
+    ));
+    if (!candidate) return null;
+
+    const claimed: DiscoveredDomainRow = {
+      ...candidate.value,
+      status: 'claimed',
+      claimedBy: instanceId,
+      leaseUntil: new Date(now.getTime() + this.leaseMs).toISOString(),
+      updatedAt: now.toISOString(),
+    };
+    await this.writeRow(candidate.rowNumber, claimed);
+
+    const confirmed = (await this.readIndexed())
+      .find(({ value }) => value.id === claimed.id)?.value;
+    if (
+      confirmed?.status !== 'claimed'
+      || confirmed.claimedBy !== instanceId
+      || confirmed.leaseUntil !== claimed.leaseUntil
+    ) {
+      return null;
+    }
+    return confirmed;
+  }
+
+  async complete(
+    id: string,
+    status: 'processed' | 'skipped',
+    skipReason = '',
+    now = new Date(),
+  ): Promise<DiscoveredDomainRow> {
+    const indexed = (await this.readIndexed()).find(({ value }) => value.id === id);
+    if (!indexed || indexed.value.status !== 'claimed') {
+      throw new Error(`Discovered domain ${id} is not claimed`);
+    }
+    const next: DiscoveredDomainRow = {
+      ...indexed.value,
+      status,
+      skipReason,
+      updatedAt: now.toISOString(),
+    };
+    await this.writeRow(indexed.rowNumber, next);
+    return next;
+  }
+
+  private async readIndexed(): Promise<Array<{
+    rowNumber: number;
+    value: DiscoveredDomainRow;
+  }>> {
+    const rows = await this.api.readValues(
+      this.spreadsheetId,
+      'discovered_domains!A2:K',
+    );
+    return rows
+      .filter((cells) => cells.length > 0 && cells[0])
+      .map((cells, index) => ({
+        rowNumber: index + 2,
+        value: decodeDiscoveredDomain(cells),
+      }));
+  }
+
+  private async writeRow(
+    rowNumber: number,
+    row: DiscoveredDomainRow,
+  ): Promise<void> {
+    await this.api.writeValues(
+      this.spreadsheetId,
+      `discovered_domains!A${rowNumber}:K${rowNumber}`,
+      [encodeDiscoveredDomain(row)],
+    );
+  }
+}
