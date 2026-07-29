@@ -1,0 +1,79 @@
+import { z } from 'zod';
+
+export interface GenerateRequest {
+  provider: 'gemini' | 'openai-compatible';
+  model: string;
+  baseUrl: string;
+  apiKey: string;
+  prompt: string;
+}
+
+const geminiResponseSchema = z.object({
+  candidates: z.array(z.object({
+    content: z.object({
+      parts: z.array(z.object({ text: z.string() })),
+    }),
+  })).min(1),
+});
+
+const openAiResponseSchema = z.object({
+  choices: z.array(z.object({
+    message: z.object({ content: z.string() }),
+  })).min(1),
+});
+
+function joinUrl(baseUrl: string, path: string): string {
+  return `${baseUrl.replace(/\/+$/, '')}/${path.replace(/^\/+/, '')}`;
+}
+
+export class AiClient {
+  constructor(private readonly fetcher: typeof fetch = fetch) {}
+
+  async generate(request: GenerateRequest): Promise<string> {
+    const response = request.provider === 'gemini'
+      ? await this.callGemini(request)
+      : await this.callOpenAiCompatible(request);
+    if (!response.ok) {
+      throw new Error(`AI request failed: ${response.status}`);
+    }
+    const json: unknown = await response.json();
+    const text = request.provider === 'gemini'
+      ? geminiResponseSchema.parse(json).candidates[0]!.content.parts
+        .map((part) => part.text).join('')
+      : openAiResponseSchema.parse(json).choices[0]!.message.content;
+    const normalized = text.trim();
+    if (!normalized) throw new Error('AI returned an empty comment');
+    return normalized;
+  }
+
+  private callGemini(request: GenerateRequest): Promise<Response> {
+    return this.fetcher(
+      joinUrl(request.baseUrl, `models/${encodeURIComponent(request.model)}:generateContent`),
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': request.apiKey,
+        },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: request.prompt }] }],
+        }),
+      },
+    );
+  }
+
+  private callOpenAiCompatible(request: GenerateRequest): Promise<Response> {
+    return this.fetcher(joinUrl(request.baseUrl, 'chat/completions'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${request.apiKey}`,
+      },
+      body: JSON.stringify({
+        model: request.model,
+        messages: [{ role: 'user', content: request.prompt }],
+        temperature: 0.7,
+      }),
+    });
+  }
+}
