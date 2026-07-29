@@ -197,12 +197,12 @@ test('packaged candidate script fills WordPress fields without submitting', asyn
       reasons: Record<string, { skipReason: string }>;
       signals: { successText: string };
     };
-    expect(results.reasons.login.skipReason).toBe('login_required');
-    expect(results.reasons.captcha.skipReason).toBe('captcha');
-    expect(results.reasons.consent.skipReason).toBe('consent_required');
-    expect(results.reasons['no-website'].skipReason).toBe('no_website_field');
-    expect(results.reasons.closed.skipReason).toBe('comments_closed');
-    expect(results.reasons.unknown.skipReason).toBe('unsupported_form');
+    expect(results.reasons.login!.skipReason).toBe('login_required');
+    expect(results.reasons.captcha!.skipReason).toBe('captcha');
+    expect(results.reasons.consent!.skipReason).toBe('consent_required');
+    expect(results.reasons['no-website']!.skipReason).toBe('no_website_field');
+    expect(results.reasons.closed!.skipReason).toBe('comments_closed');
+    expect(results.reasons.unknown!.skipReason).toBe('unsupported_form');
     expect(results.signals.successText).toContain('awaiting moderation');
   } finally {
     await browser.close();

@@ -80,3 +80,19 @@ export function createAiHttpError(
     status,
   );
 }
+
+export function toAiDiagnosticDetails(error: AiRequestError): {
+  provider: AiProvider;
+  model: string;
+  host: string;
+  status: number;
+  category: AiErrorCategory;
+} {
+  return {
+    provider: error.provider,
+    model: error.model,
+    host: error.host,
+    status: error.status,
+    category: error.category,
+  };
+}

@@ -1,4 +1,8 @@
 import { AiClient } from '../ai/client';
+import {
+  AiRequestError,
+  toAiDiagnosticDetails,
+} from '../ai/errors';
 import type { CaptureBatchMessage } from '../core/messages';
 import type { BacklinkQueueRow, ProjectConfig } from '../core/models';
 import { Collector } from '../discovery/collector';
@@ -123,20 +127,31 @@ export class WorkflowService {
         isPaused: async () => !(await this.options.settings.getAppSettings()).running,
       },
       errors: {
-        record: (error, task) => this.options.diagnostics.add(
-          'error',
-          'workflow_task_failed',
-          {
-            queueId: task.id,
-            url: task.url,
-            message: error instanceof Error ? error.message : String(error),
-          },
-        ),
+        record: (error, task) => this.recordWorkflowError(error, task),
       },
       clock: () => new Date(),
     });
     await runner.runBatch(10);
     await this.collector(configured).processNextDiscoveredDomain();
+  }
+
+  private async recordWorkflowError(
+    error: unknown,
+    task: BacklinkQueueRow,
+  ): Promise<void> {
+    if (error instanceof AiRequestError) {
+      await this.options.diagnostics.add(
+        'error',
+        'ai_request_failed',
+        toAiDiagnosticDetails(error),
+      );
+      return;
+    }
+    await this.options.diagnostics.add('error', 'workflow_task_failed', {
+      queueId: task.id,
+      url: task.url,
+      message: error instanceof Error ? error.message : String(error),
+    });
   }
 
   private async configured(): Promise<ConfiguredContext | null> {

@@ -1,4 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
+import {
+  AiRequestError,
+  toAiDiagnosticDetails,
+} from '../../src/ai/errors';
 import type { CandidateAnalysis } from '../../src/candidate/contracts';
 import type { BacklinkQueueRow, ProjectConfig } from '../../src/core/models';
 import { DiagnosticLog } from '../../src/platform/diagnostics';
@@ -135,6 +139,24 @@ describe('recoverable workflow', () => {
 });
 
 describe('redacted diagnostics', () => {
+  it('exposes only structured metadata for EvoLink request diagnostics', () => {
+    const error = new AiRequestError(
+      'evolink-deepseek-v4',
+      'deepseek-v4-flash',
+      'https://direct.evolink.ai/v1',
+      401,
+    );
+
+    expect(toAiDiagnosticDetails(error)).toEqual({
+      provider: 'evolink-deepseek-v4',
+      model: 'deepseek-v4-flash',
+      host: 'direct.evolink.ai',
+      status: 401,
+      category: 'authentication',
+    });
+    expect(JSON.stringify(error)).not.toContain('API Key');
+  });
+
   it('redacts tokens, API keys, and email addresses and keeps a bounded history', async () => {
     let stored: Awaited<ReturnType<DiagnosticLog['list']>> = [];
     const storage = {
