@@ -1389,7 +1389,7 @@ git commit -m "feat: build backlink workflow side panel"
 - Consumes: the complete extension.
 - Produces: release verification commands and operator setup instructions.
 
-- [ ] **Step 1: Write the failing E2E scenario**
+- [x] **Step 1: Write the failing E2E scenario**
 
 ```ts
 test('captures, fills manually, and records without auto-submitting', async () => {
@@ -1403,13 +1403,13 @@ test('captures, fills manually, and records without auto-submitting', async () =
 });
 ```
 
-- [ ] **Step 2: Build and run E2E to verify the red state**
+- [x] **Step 2: Build and run E2E to verify the red state**
 
 Run: `GOOGLE_OAUTH_CLIENT_ID=test.apps.googleusercontent.com npm run build && npm run test:e2e`
 
 Expected: FAIL because fixture servers and extension launcher are not implemented.
 
-- [ ] **Step 3: Implement fixtures, launch helper, and documentation**
+- [x] **Step 3: Implement fixtures, launch helper, and documentation**
 
 The provider fixture must issue both `fetch` and XHR JSON requests and expose a visible next-page button. Comment fixtures must cover WordPress success, moderation pending, login, CAPTCHA, consent, no website field, closed comments, and unknown form. Fake Sheets and AI servers must run only on localhost and contain no live credentials.
 
@@ -1426,13 +1426,13 @@ Document these exact operator steps in `README.md`:
 9. Treat skipped rows as expected filtering results.
 10. Export redacted diagnostics when an adapter stops matching.
 
-- [ ] **Step 4: Run the full release gate**
+- [x] **Step 4: Run the full release gate**
 
 Run: `GOOGLE_OAUTH_CLIENT_ID=test.apps.googleusercontent.com npm run check && npm run test:e2e && GOOGLE_OAUTH_CLIENT_ID=test.apps.googleusercontent.com npm run build:edge`
 
 Expected: unit/integration/E2E tests PASS; Chrome and Edge MV3 builds succeed; fixtures confirm no submit in manual mode, allowlist enforcement in automatic mode, direct skips, recovery, and recursive domain capture.
 
-- [ ] **Step 5: Inspect packaged permissions and commit**
+- [x] **Step 5: Inspect packaged permissions and commit**
 
 Run: `node -e "const m=require('./.output/chrome-mv3/manifest.json'); console.log(m.manifest_version,m.permissions,m.host_permissions,m.optional_host_permissions)"`
 
@@ -1447,10 +1447,10 @@ git commit -m "test: verify and document extension workflows"
 
 ## Final Verification
 
-- [ ] Run `git status --short` and confirm only intentionally untracked local environment files remain.
-- [ ] Run `GOOGLE_OAUTH_CLIENT_ID=test.apps.googleusercontent.com npm run check`.
-- [ ] Run `npm run test:e2e`.
-- [ ] Run `GOOGLE_OAUTH_CLIENT_ID=test.apps.googleusercontent.com npm run build:edge`.
+- [x] Run `git status --short` and confirm only intentionally untracked local environment files remain.
+- [x] Run `GOOGLE_OAUTH_CLIENT_ID=test.apps.googleusercontent.com npm run check`.
+- [x] Run `npm run test:e2e`.
+- [x] Run `GOOGLE_OAUTH_CLIENT_ID=test.apps.googleusercontent.com npm run build:edge`.
 - [ ] Load the Chrome build unpacked and perform a read-only smoke test on logged-in Ahrefs and Semrush pages.
 - [ ] Confirm the extension captures only registered backlink payloads and diagnostic export contains no tokens, emails, or account identifiers.
-- [ ] Confirm no real third-party comment is submitted during verification.
+- [x] Confirm no real third-party comment is submitted during verification.

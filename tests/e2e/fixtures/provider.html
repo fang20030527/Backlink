@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en">
+  <head><meta charset="utf-8"><title>Provider fixture</title></head>
+  <body>
+    <h1>Backlinks</h1>
+    <button type="button" aria-label="Next">Next</button>
+    <script>
+      fetch('/api/stGetFreeBacklinksList');
+      const request = new XMLHttpRequest();
+      request.open('GET', '/backlinks/page-2');
+      request.send();
+    </script>
+  </body>
+</html>

@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head><meta charset="utf-8"><title>Planning Better Puzzle Moves</title></head>
+  <body>
+    <article>
+      <h1>Planning Better Puzzle Moves</h1>
+      <p>Looking two moves ahead keeps useful tiles available.</p>
+    </article>
+    <form id="commentform" data-submitted="false">
+      <label>Name <input id="author" name="author"></label>
+      <label>Email <input id="email" name="email" type="email"></label>
+      <label>Website <input id="url" name="url" type="url"></label>
+      <label>Comment <textarea id="comment" name="comment"></textarea></label>
+      <button id="submit" type="submit">Post Comment</button>
+    </form>
+    <script>
+      document.querySelector('#commentform').addEventListener('submit', (event) => {
+        event.preventDefault();
+        event.currentTarget.dataset.submitted = 'true';
+      });
+    </script>
+    <template id="case-login">
+      <form action="/login"><input type="password"></form>
+    </template>
+    <template id="case-captcha">
+      <div class="g-recaptcha" data-sitekey="fixture"></div>
+    </template>
+    <template id="case-consent">
+      <div id="cookie-consent">Please accept cookies</div>
+    </template>
+    <template id="case-no-website">
+      <form><textarea name="comment"></textarea><button type="submit">Post</button></form>
+    </template>
+    <template id="case-closed">
+      <p class="comments-closed">Comments are closed</p>
+    </template>
+    <template id="case-unknown">
+      <form>
+        <input name="author"><input type="email"><input type="url">
+        <textarea name="comment"></textarea>
+      </form>
+    </template>
+    <template id="case-moderation">
+      <p class="comment-awaiting-moderation">Your comment is awaiting moderation.</p>
+    </template>
+  </body>
+</html>

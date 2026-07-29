@@ -1,2 +1,8 @@
 .superpowers/
-
+node_modules/
+.output/
+.wxt/
+test-results/
+playwright-report/
+.env
+.env.local
