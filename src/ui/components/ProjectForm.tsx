@@ -1,4 +1,8 @@
 import { useEffect, useState } from 'react';
+import {
+  EVOLINK_DEEPSEEK_V4_PRESET,
+  getAiProviderPreset,
+} from '../../ai/providers';
 import type { ProjectConfig } from '../../core/models';
 
 export function ProjectForm({
@@ -12,6 +16,16 @@ export function ProjectForm({
   useEffect(() => setDraft(project), [project]);
   const update = <K extends keyof ProjectConfig>(key: K, value: ProjectConfig[K]) => {
     setDraft((current) => ({ ...current, [key]: value }));
+  };
+  const updateProvider = (provider: ProjectConfig['aiProvider']) => {
+    const preset = getAiProviderPreset(provider);
+    setDraft((current) => ({
+      ...current,
+      aiProvider: provider,
+      ...(preset
+        ? { model: preset.model, apiBaseUrl: preset.baseUrl }
+        : {}),
+    }));
   };
 
   return (
@@ -37,9 +51,17 @@ export function ProjectForm({
       <label>评论风格<textarea value={draft.commentStyle} onChange={(e) => update('commentStyle', e.target.value)} /></label>
       <div className="field-pair">
         <label>AI 提供方
-          <select value={draft.aiProvider} onChange={(e) => update('aiProvider', e.target.value as ProjectConfig['aiProvider'])}>
+          <select
+            value={draft.aiProvider}
+            onChange={(event) => updateProvider(
+              event.target.value as ProjectConfig['aiProvider'],
+            )}
+          >
             <option value="gemini">Gemini</option>
             <option value="openai-compatible">OpenAI 兼容</option>
+            <option value={EVOLINK_DEEPSEEK_V4_PRESET.provider}>
+              {EVOLINK_DEEPSEEK_V4_PRESET.label}
+            </option>
           </select>
         </label>
         <label>AI 模型<input value={draft.model} onChange={(e) => update('model', e.target.value)} /></label>

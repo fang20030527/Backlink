@@ -14,6 +14,7 @@ const emptySnapshot: UiSnapshot = {
     googleConnected: false,
     spreadsheetId: '',
     aiProvider: 'gemini',
+    aiModel: 'gemini-test',
     aiBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
     aiApiKey: '',
     hasAiApiKey: false,

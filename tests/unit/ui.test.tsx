@@ -44,6 +44,7 @@ const snapshot: UiSnapshot = {
     googleConnected: false,
     spreadsheetId: '',
     aiProvider: 'gemini',
+    aiModel: 'gemini-test',
     aiBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
     aiApiKey: '',
     hasAiApiKey: false,
@@ -109,6 +110,46 @@ describe('Side Panel workflow', () => {
 
     await waitFor(() => expect(api.saveSettings).toHaveBeenCalledWith(
       expect.objectContaining({ aiApiKey: 'local-secret' }),
+    ));
+  });
+
+  it('applies the EvoLink preset in the project form', async () => {
+    const api = fakeApi();
+    render(<App api={api} />);
+    await screen.findByText('1,284');
+    fireEvent.click(screen.getByRole('button', { name: '项目' }));
+
+    fireEvent.change(screen.getByLabelText('AI 提供方'), {
+      target: { value: 'evolink-deepseek-v4' },
+    });
+
+    expect(screen.getByLabelText('AI 模型')).toHaveValue('deepseek-v4-flash');
+    expect(screen.getByLabelText('AI Base URL')).toHaveValue(
+      'https://direct.evolink.ai/v1',
+    );
+  });
+
+  it('applies and saves the EvoLink preset in system settings', async () => {
+    const api = fakeApi();
+    render(<App api={api} />);
+    await screen.findByText('1,284');
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+
+    fireEvent.change(screen.getByLabelText('AI 提供方'), {
+      target: { value: 'evolink-deepseek-v4' },
+    });
+    expect(screen.getByLabelText('AI 模型')).toHaveValue('deepseek-v4-flash');
+    expect(screen.getByLabelText('AI Base URL')).toHaveValue(
+      'https://direct.evolink.ai/v1',
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '保存设置' }));
+    await waitFor(() => expect(api.saveSettings).toHaveBeenCalledWith(
+      expect.objectContaining({
+        aiProvider: 'evolink-deepseek-v4',
+        aiModel: 'deepseek-v4-flash',
+        aiBaseUrl: 'https://direct.evolink.ai/v1',
+      }),
     ));
   });
 

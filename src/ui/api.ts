@@ -21,6 +21,7 @@ export interface UiSnapshot {
     googleConnected: boolean;
     spreadsheetId: string;
     aiProvider: ProjectConfig['aiProvider'];
+    aiModel: string;
     aiBaseUrl: string;
     aiApiKey: string;
     hasAiApiKey: boolean;

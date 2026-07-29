@@ -86,6 +86,7 @@ export class UiController {
         googleConnected: app.googleConnected,
         spreadsheetId: app.spreadsheetId,
         aiProvider: activeProject?.aiProvider ?? 'gemini',
+        aiModel: activeProject?.model ?? 'gemini-2.5-flash',
         aiBaseUrl: activeProject?.apiBaseUrl
           ?? 'https://generativelanguage.googleapis.com/v1beta',
         aiApiKey: '',
@@ -181,6 +182,7 @@ export class UiController {
       await this.options.settings.saveProject({
         ...project,
         aiProvider: settings.aiProvider,
+        model: settings.aiModel,
         apiBaseUrl: settings.aiBaseUrl,
       });
     }

@@ -1,4 +1,8 @@
 import { useState } from 'react';
+import {
+  EVOLINK_DEEPSEEK_V4_PRESET,
+  getAiProviderPreset,
+} from '../../ai/providers';
 import type { UiApi, UiSnapshot } from '../api';
 
 export function SettingsPage({
@@ -6,6 +10,18 @@ export function SettingsPage({
   snapshot,
 }: { api: UiApi; snapshot: UiSnapshot }) {
   const [settings, setSettings] = useState(snapshot.settings);
+  const updateProvider = (
+    provider: UiSnapshot['settings']['aiProvider'],
+  ) => {
+    const preset = getAiProviderPreset(provider);
+    setSettings((current) => ({
+      ...current,
+      aiProvider: provider,
+      ...(preset
+        ? { aiModel: preset.model, aiBaseUrl: preset.baseUrl }
+        : {}),
+    }));
+  };
   return (
     <section className="page" aria-labelledby="settings-title">
       <header className="page-heading">
@@ -24,11 +40,20 @@ export function SettingsPage({
       }}>
         <label>Spreadsheet ID<input value={settings.spreadsheetId} onChange={(e) => setSettings({ ...settings, spreadsheetId: e.target.value })} /></label>
         <label>AI 提供方
-          <select value={settings.aiProvider} onChange={(e) => setSettings({ ...settings, aiProvider: e.target.value as UiSnapshot['settings']['aiProvider'] })}>
+          <select
+            value={settings.aiProvider}
+            onChange={(event) => updateProvider(
+              event.target.value as UiSnapshot['settings']['aiProvider'],
+            )}
+          >
             <option value="gemini">Gemini</option>
             <option value="openai-compatible">OpenAI 兼容</option>
+            <option value={EVOLINK_DEEPSEEK_V4_PRESET.provider}>
+              {EVOLINK_DEEPSEEK_V4_PRESET.label}
+            </option>
           </select>
         </label>
+        <label>AI 模型<input value={settings.aiModel} onChange={(e) => setSettings({ ...settings, aiModel: e.target.value })} /></label>
         <label>AI Base URL<input type="url" value={settings.aiBaseUrl} onChange={(e) => setSettings({ ...settings, aiBaseUrl: e.target.value })} /></label>
         <label>AI API Key
           <input
