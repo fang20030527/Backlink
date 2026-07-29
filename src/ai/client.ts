@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { createAiHttpError } from './errors';
 import type { AiProvider } from './providers';
 
 export interface GenerateRequest {
@@ -33,9 +34,11 @@ export class AiClient {
   async generate(request: GenerateRequest): Promise<string> {
     const response = request.provider === 'gemini'
       ? await this.callGemini(request)
-      : await this.callOpenAiCompatible(request);
+      : request.provider === 'evolink-deepseek-v4'
+        ? await this.callEvoLink(request)
+        : await this.callOpenAiCompatible(request);
     if (!response.ok) {
-      throw new Error(`AI request failed: ${response.status}`);
+      throw createAiHttpError(request, response.status);
     }
     const json: unknown = await response.json();
     const text = request.provider === 'gemini'
@@ -64,6 +67,14 @@ export class AiClient {
   }
 
   private callOpenAiCompatible(request: GenerateRequest): Promise<Response> {
+    return this.callChatCompletions(request);
+  }
+
+  private callEvoLink(request: GenerateRequest): Promise<Response> {
+    return this.callChatCompletions(request);
+  }
+
+  private callChatCompletions(request: GenerateRequest): Promise<Response> {
     return this.fetcher(joinUrl(request.baseUrl, 'chat/completions'), {
       method: 'POST',
       headers: {

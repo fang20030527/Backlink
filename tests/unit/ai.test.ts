@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { AiClient } from '../../src/ai/client';
+import { AiRequestError } from '../../src/ai/errors';
 import { validateComment } from '../../src/ai/quality';
 
 describe('AI providers', () => {
@@ -47,6 +48,73 @@ describe('AI providers', () => {
       expect.objectContaining({ method: 'POST' }),
     );
   });
+
+  it('calls EvoLink DeepSeek V4 with its OpenAI-compatible protocol', async () => {
+    const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      choices: [{ message: { content: '  Specific useful observation.  ' } }],
+    }), { status: 200 }));
+    const client = new AiClient(fetcher);
+
+    await expect(client.generate({
+      provider: 'evolink-deepseek-v4',
+      model: 'deepseek-v4-flash',
+      baseUrl: 'https://direct.evolink.ai/v1',
+      apiKey: 'test-secret',
+      prompt: 'Write one comment.',
+    })).resolves.toBe('Specific useful observation.');
+
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://direct.evolink.ai/v1/chat/completions',
+      expect.objectContaining({
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer test-secret',
+        },
+        body: JSON.stringify({
+          model: 'deepseek-v4-flash',
+          messages: [{ role: 'user', content: 'Write one comment.' }],
+          temperature: 0.7,
+        }),
+      }),
+    );
+  });
+
+  it.each([
+    [400, 'EvoLink 请求配置无效', 'invalid_request'],
+    [401, 'EvoLink API Key 无效或已过期', 'authentication'],
+    [402, 'EvoLink 余额或配额不足', 'quota'],
+    [429, 'EvoLink 请求过于频繁，请稍后重试', 'rate_limit'],
+    [503, 'EvoLink 服务暂时不可用，请稍后重试', 'service_unavailable'],
+  ])(
+    'returns a sanitized EvoLink error for HTTP %s',
+    async (status, message, category) => {
+      const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+        error: { message: 'upstream detail containing test-secret' },
+      }), { status }));
+      const client = new AiClient(fetcher);
+
+      const result = client.generate({
+        provider: 'evolink-deepseek-v4',
+        model: 'deepseek-v4-flash',
+        baseUrl: 'https://direct.evolink.ai/v1',
+        apiKey: 'test-secret',
+        prompt: 'Write one comment.',
+      });
+
+      const error = await result.catch((cause: unknown) => cause);
+      expect(error).toBeInstanceOf(AiRequestError);
+      expect(error).toMatchObject({
+        message,
+        provider: 'evolink-deepseek-v4',
+        model: 'deepseek-v4-flash',
+        host: 'direct.evolink.ai',
+        status,
+        category,
+      });
+      expect(String(error)).not.toContain('test-secret');
+    },
+  );
 });
 
 const qualityContext = {
