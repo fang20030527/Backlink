@@ -49,7 +49,11 @@ export const projectConfigSchema: z.ZodType<ProjectConfig> = z.object({
   authorName: z.string().min(1),
   authorEmail: z.string().email(),
   commentStyle: z.string(),
-  aiProvider: z.enum(['gemini', 'openai-compatible']),
+  aiProvider: z.enum([
+    'gemini',
+    'openai-compatible',
+    'evolink-deepseek-v4',
+  ]),
   model: z.string().min(1),
   apiBaseUrl: z.string().url(),
   publishMode: z.enum(['manual', 'automatic']),

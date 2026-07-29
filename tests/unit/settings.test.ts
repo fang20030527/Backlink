@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import {
+  EVOLINK_DEEPSEEK_V4_PRESET,
+  getAiProviderPreset,
+} from '../../src/ai/providers';
 import type { ProjectConfig } from '../../src/core/models';
 import {
   DEFAULT_APP_SETTINGS,
+  projectConfigSchema,
   SettingsStore,
   type StorageAreaLike,
 } from '../../src/platform/settings';
@@ -39,6 +44,27 @@ class MemoryStorageArea implements StorageAreaLike {
 }
 
 describe('project settings', () => {
+  it('defines and accepts the EvoLink DeepSeek V4 preset', () => {
+    expect(EVOLINK_DEEPSEEK_V4_PRESET).toEqual({
+      provider: 'evolink-deepseek-v4',
+      label: 'EvoLink / DeepSeek V4',
+      model: 'deepseek-v4-flash',
+      baseUrl: 'https://direct.evolink.ai/v1',
+    });
+    expect(getAiProviderPreset('evolink-deepseek-v4'))
+      .toBe(EVOLINK_DEEPSEEK_V4_PRESET);
+    expect(getAiProviderPreset('gemini')).toBeNull();
+    expect(projectConfigSchema.parse({
+      ...project,
+      aiProvider: 'evolink-deepseek-v4',
+      model: 'deepseek-v4-flash',
+      apiBaseUrl: 'https://direct.evolink.ai/v1',
+    })).toMatchObject({
+      aiProvider: 'evolink-deepseek-v4',
+      model: 'deepseek-v4-flash',
+    });
+  });
+
   it('stores projects in the injected local storage area and updates by ID', async () => {
     const area = new MemoryStorageArea();
     const store = new SettingsStore(area);

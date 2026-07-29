@@ -1,3 +1,5 @@
+import type { AiProvider } from '../ai/providers';
+
 export type QueueStatus =
   | 'pending'
   | 'claimed'
@@ -46,7 +48,7 @@ export interface ProjectConfig {
   authorName: string;
   authorEmail: string;
   commentStyle: string;
-  aiProvider: 'gemini' | 'openai-compatible';
+  aiProvider: AiProvider;
   model: string;
   apiBaseUrl: string;
   publishMode: 'manual' | 'automatic';

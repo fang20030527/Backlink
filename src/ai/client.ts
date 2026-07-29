@@ -1,7 +1,8 @@
 import { z } from 'zod';
+import type { AiProvider } from './providers';
 
 export interface GenerateRequest {
-  provider: 'gemini' | 'openai-compatible';
+  provider: AiProvider;
   model: string;
   baseUrl: string;
   apiKey: string;
