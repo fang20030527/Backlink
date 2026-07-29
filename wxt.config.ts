@@ -1,5 +1,11 @@
 import { defineConfig } from 'wxt';
 
+const googleOAuthClientId = process.env.GOOGLE_OAUTH_CLIENT_ID;
+
+if (!googleOAuthClientId) {
+  throw new Error('GOOGLE_OAUTH_CLIENT_ID is required to build the extension');
+}
+
 export default defineConfig({
   modules: ['@wxt-dev/module-react'],
   manifest: {
@@ -11,5 +17,9 @@ export default defineConfig({
       'https://sheets.googleapis.com/*',
     ],
     optional_host_permissions: ['http://*/*', 'https://*/*'],
+    oauth2: {
+      client_id: googleOAuthClientId,
+      scopes: ['https://www.googleapis.com/auth/spreadsheets'],
+    },
   },
 });
