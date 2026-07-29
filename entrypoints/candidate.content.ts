@@ -9,7 +9,25 @@ import {
 type CandidateMessage =
   | { type: 'ANALYZE_CANDIDATE' }
   | { type: 'FILL_COMMENT'; form: CommentFormMap; values: CommentFormValues }
-  | { type: 'SUBMIT_COMMENT'; form: CommentFormMap };
+  | { type: 'SUBMIT_COMMENT'; form: CommentFormMap }
+  | { type: 'SNAPSHOT_SUBMISSION_SIGNALS' };
+
+function submissionSignals() {
+  const texts = (selector: string) => [...document.querySelectorAll(selector)]
+    .map((element) => element.textContent?.replace(/\s+/g, ' ').trim() ?? '')
+    .filter(Boolean);
+  return {
+    url: location.href,
+    successText: texts(
+      '.comment-awaiting-moderation, .comment-form-success, '
+      + '[role="status"], .success',
+    ).join(' '),
+    errorText: texts(
+      '.comment-form-error, [role="alert"], .error',
+    ).join(' '),
+    comments: texts('.comment-content, [itemprop="commentText"]').slice(0, 100),
+  };
+}
 
 export default defineContentScript({
   matches: ['http://*/*', 'https://*/*'],
@@ -26,6 +44,9 @@ export default defineContentScript({
       if (message.type === 'SUBMIT_COMMENT') {
         clickCommentSubmit(document, message.form);
         return Promise.resolve({ ok: true });
+      }
+      if (message.type === 'SNAPSHOT_SUBMISSION_SIGNALS') {
+        return Promise.resolve(submissionSignals());
       }
       return undefined;
     });

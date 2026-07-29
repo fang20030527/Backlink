@@ -63,6 +63,10 @@ export class QueueRepository {
     }
   }
 
+  async list(): Promise<BacklinkQueueRow[]> {
+    return (await this.readIndexed()).map(({ value }) => value);
+  }
+
   async claimNext(instanceId: string, now: Date): Promise<BacklinkQueueRow | null> {
     const candidate = (await this.readIndexed())
       .find((item) => isClaimable(item.value, now));

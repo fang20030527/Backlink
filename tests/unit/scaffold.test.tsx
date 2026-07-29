@@ -1,13 +1,34 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { App } from '../../src/ui/App';
+import type { UiApi, UiSnapshot } from '../../src/ui/api';
+
+const emptySnapshot: UiSnapshot = {
+  running: false,
+  activeProjectId: '',
+  metrics: { pending: 0, skipped: 0, published: 0 },
+  currentTask: null,
+  audits: [],
+  projects: [],
+  settings: {
+    googleConnected: false,
+    spreadsheetId: '',
+    aiProvider: 'gemini',
+    aiBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+    maxRows: 1_000,
+    maxPages: 20,
+  },
+};
 
 describe('Side Panel shell', () => {
-  it('shows the four primary destinations', () => {
-    render(<App />);
+  it('shows the four primary destinations after loading extension state', async () => {
+    const api = {
+      getSnapshot: async () => emptySnapshot,
+    } as UiApi;
+    render(<App api={api} />);
 
     for (const label of ['运行', '审核', '项目', '设置']) {
-      expect(screen.getByRole('button', { name: label })).toBeInTheDocument();
+      expect(await screen.findByRole('button', { name: label })).toBeInTheDocument();
     }
   });
 });
