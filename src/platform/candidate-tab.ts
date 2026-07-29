@@ -80,11 +80,41 @@ export class CandidateTabGateway {
   }
 
   async open(url: string): Promise<void> {
-    const page = this.sessions.get(url);
-    if (page) {
-      await chrome.tabs.update(page.tabId, { active: true });
-      return;
+    const page = await this.findSession(url);
+    await chrome.tabs.update(page.tabId, { active: true });
+  }
+
+  async focusAndFill(
+    url: string,
+    form: CommentFormMap,
+    values: CommentFormValues,
+  ): Promise<void> {
+    const page = await this.findSession(url);
+    await chrome.tabs.update(page.tabId, { active: true });
+    await waitForComplete(page.tabId);
+    await injectCandidateScript(page.tabId);
+    await page.fill(form, values);
+  }
+
+  private async findSession(url: string): Promise<ChromePublishingPage> {
+    const existing = this.sessions.get(url);
+    if (existing) {
+      try {
+        await chrome.tabs.get(existing.tabId);
+        return existing;
+      } catch {
+        this.sessions.delete(url);
+      }
     }
-    await chrome.tabs.create({ url, active: true });
+
+    const matchingTab = (await chrome.tabs.query({}))
+      .find((tab) => tab.id !== undefined && tab.url === url);
+    const tab = matchingTab ?? await chrome.tabs.create({ url, active: true });
+    if (tab.id === undefined) {
+      throw new Error('Chrome did not create a candidate tab');
+    }
+    const page = new ChromePublishingPage(tab.id);
+    this.sessions.set(url, page);
+    return page;
   }
 }

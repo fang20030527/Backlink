@@ -45,6 +45,8 @@ const snapshot: UiSnapshot = {
     spreadsheetId: '',
     aiProvider: 'gemini',
     aiBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+    aiApiKey: '',
+    hasAiApiKey: false,
     maxRows: 1000,
     maxPages: 20,
   },
@@ -60,6 +62,7 @@ function fakeApi(): UiApi {
     regenerateAudit: vi.fn().mockResolvedValue(undefined),
     skipAudit: vi.fn().mockResolvedValue(undefined),
     saveProject: vi.fn().mockResolvedValue(undefined),
+    selectProject: vi.fn().mockResolvedValue(undefined),
     saveSettings: vi.fn().mockResolvedValue(undefined),
     connectGoogle: vi.fn().mockResolvedValue(undefined),
     exportDiagnostics: vi.fn().mockResolvedValue(undefined),
@@ -91,5 +94,37 @@ describe('Side Panel workflow', () => {
       'queue-2',
       'Edited relevant comment.',
     ));
+  });
+
+  it('saves an API key from a password field without requiring it in snapshots', async () => {
+    const api = fakeApi();
+    render(<App api={api} />);
+    await screen.findByText('1,284');
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+
+    fireEvent.change(screen.getByLabelText('AI API Key'), {
+      target: { value: 'local-secret' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '保存设置' }));
+
+    await waitFor(() => expect(api.saveSettings).toHaveBeenCalledWith(
+      expect.objectContaining({ aiApiKey: 'local-secret' }),
+    ));
+  });
+
+  it('offers a complete project form when no project exists yet', async () => {
+    const api = fakeApi();
+    api.getSnapshot = vi.fn().mockResolvedValue({
+      ...snapshot,
+      activeProjectId: '',
+      projects: [],
+    });
+    render(<App api={api} />);
+    await screen.findByText('1,284');
+    fireEvent.click(screen.getByRole('button', { name: '项目' }));
+
+    expect(screen.getByLabelText('项目名称')).toBeVisible();
+    expect(screen.getByLabelText('AI 模型')).toBeVisible();
+    expect(screen.getByLabelText('外链数据源')).toBeVisible();
   });
 });

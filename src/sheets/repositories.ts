@@ -46,19 +46,17 @@ export class QueueRepository {
 
   async upsert(rows: BacklinkQueueRow[]): Promise<void> {
     const existing = await this.readIndexed();
-    const rowById = new Map(existing.map((item) => [item.value.id, item.rowNumber]));
+    const existingIds = new Set(existing.map((item) => item.value.id));
     const unique = new Map(rows.map((row) => [row.id, row]));
 
     for (const row of unique.values()) {
-      const rowNumber = rowById.get(row.id);
-      if (rowNumber) {
-        await this.writeRow(rowNumber, row);
-      } else {
+      if (!existingIds.has(row.id)) {
         await this.api.appendValues(
           this.spreadsheetId,
           `${QUEUE_SHEET}!A:M`,
           [encodeQueueRow(row)],
         );
+        existingIds.add(row.id);
       }
     }
   }
@@ -164,19 +162,17 @@ export class DiscoveredDomainRepository {
 
   async upsert(rows: DiscoveredDomainRow[]): Promise<void> {
     const existing = await this.readIndexed();
-    const rowById = new Map(existing.map((item) => [item.value.id, item.rowNumber]));
+    const existingIds = new Set(existing.map((item) => item.value.id));
     const unique = new Map(rows.map((row) => [row.id, row]));
 
     for (const row of unique.values()) {
-      const rowNumber = rowById.get(row.id);
-      if (rowNumber) {
-        await this.writeRow(rowNumber, row);
-      } else {
+      if (!existingIds.has(row.id)) {
         await this.api.appendValues(
           this.spreadsheetId,
           'discovered_domains!A:K',
           [encodeDiscoveredDomain(row)],
         );
+        existingIds.add(row.id);
       }
     }
   }

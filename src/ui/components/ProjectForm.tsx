@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ProjectConfig } from '../../core/models';
 
 export function ProjectForm({
@@ -9,6 +9,7 @@ export function ProjectForm({
   onSave(project: ProjectConfig): Promise<void>;
 }) {
   const [draft, setDraft] = useState(project);
+  useEffect(() => setDraft(project), [project]);
   const update = <K extends keyof ProjectConfig>(key: K, value: ProjectConfig[K]) => {
     setDraft((current) => ({ ...current, [key]: value }));
   };
@@ -20,12 +21,36 @@ export function ProjectForm({
     }}>
       <label>项目名称<input value={draft.name} onChange={(e) => update('name', e.target.value)} /></label>
       <label>推广网站<input type="url" value={draft.siteUrl} onChange={(e) => update('siteUrl', e.target.value)} /></label>
+      <label>网站简介<textarea value={draft.siteDescription} onChange={(e) => update('siteDescription', e.target.value)} /></label>
+      <label>相关主题
+        <input
+          value={draft.keywords.join(', ')}
+          onChange={(e) => update('keywords', e.target.value.split(/[,，]/).map((value) => value.trim()).filter(Boolean))}
+          placeholder="游戏, 策略, 工具"
+        />
+      </label>
       <div className="field-pair">
         <label>昵称<input value={draft.authorName} onChange={(e) => update('authorName', e.target.value)} /></label>
         <label>邮箱<input type="email" value={draft.authorEmail} onChange={(e) => update('authorEmail', e.target.value)} /></label>
       </div>
       <label>语言<input value={draft.language} onChange={(e) => update('language', e.target.value)} /></label>
       <label>评论风格<textarea value={draft.commentStyle} onChange={(e) => update('commentStyle', e.target.value)} /></label>
+      <div className="field-pair">
+        <label>AI 提供方
+          <select value={draft.aiProvider} onChange={(e) => update('aiProvider', e.target.value as ProjectConfig['aiProvider'])}>
+            <option value="gemini">Gemini</option>
+            <option value="openai-compatible">OpenAI 兼容</option>
+          </select>
+        </label>
+        <label>AI 模型<input value={draft.model} onChange={(e) => update('model', e.target.value)} /></label>
+      </div>
+      <label>AI Base URL<input type="url" value={draft.apiBaseUrl} onChange={(e) => update('apiBaseUrl', e.target.value)} /></label>
+      <label>外链数据源
+        <select value={draft.discoveryProvider} onChange={(e) => update('discoveryProvider', e.target.value as ProjectConfig['discoveryProvider'])}>
+          <option value="ahrefs">Ahrefs</option>
+          <option value="semrush">Semrush</option>
+        </select>
+      </label>
       <label>发布模式
         <select value={draft.publishMode} onChange={(e) => update('publishMode', e.target.value as ProjectConfig['publishMode'])}>
           <option value="manual">半自动审核</option>
@@ -39,6 +64,14 @@ export function ProjectForm({
           placeholder="每行一个域名"
         />
       </label>
+      <div className="field-pair">
+        <label>全局间隔（秒）
+          <input type="number" min="0" value={draft.globalDelayMs / 1_000} onChange={(e) => update('globalDelayMs', Number(e.target.value) * 1_000)} />
+        </label>
+        <label>同域间隔（秒）
+          <input type="number" min="0" value={draft.perDomainDelayMs / 1_000} onChange={(e) => update('perDomainDelayMs', Number(e.target.value) * 1_000)} />
+        </label>
+      </div>
       <button className="button button--primary" type="submit">保存项目</button>
     </form>
   );

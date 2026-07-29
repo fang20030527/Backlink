@@ -33,6 +33,12 @@ export default defineContentScript({
   matches: ['http://*/*', 'https://*/*'],
   registration: 'runtime',
   main() {
+    const guard = globalThis as typeof globalThis & {
+      __backlinkCandidateListenerInstalled?: boolean;
+    };
+    if (guard.__backlinkCandidateListenerInstalled) return;
+    guard.__backlinkCandidateListenerInstalled = true;
+
     chrome.runtime.onMessage.addListener((message: CandidateMessage) => {
       if (message.type === 'ANALYZE_CANDIDATE') {
         return Promise.resolve(analyzeCandidate(document));

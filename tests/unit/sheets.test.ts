@@ -141,6 +141,26 @@ describe('queue leases', () => {
       leaseUntil: '2026-07-29T01:05:00.000Z',
     });
   });
+
+  it('does not reset a terminal row when the same URL is captured again', async () => {
+    const api = new MemorySheetsApi(['backlink_queue']);
+    const repository = new QueueRepository(api, 'sheet-1');
+    await repository.upsert([{
+      ...pendingRow,
+      status: 'published',
+      updatedAt: '2026-07-29T02:00:00.000Z',
+    }]);
+
+    await repository.upsert([pendingRow]);
+
+    expect(await repository.list()).toEqual([
+      expect.objectContaining({
+        id: 'queue-1',
+        status: 'published',
+        updatedAt: '2026-07-29T02:00:00.000Z',
+      }),
+    ]);
+  });
 });
 
 describe('published logs', () => {

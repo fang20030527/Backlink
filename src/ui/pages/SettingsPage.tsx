@@ -30,6 +30,15 @@ export function SettingsPage({
           </select>
         </label>
         <label>AI Base URL<input type="url" value={settings.aiBaseUrl} onChange={(e) => setSettings({ ...settings, aiBaseUrl: e.target.value })} /></label>
+        <label>AI API Key
+          <input
+            type="password"
+            autoComplete="off"
+            value={settings.aiApiKey}
+            placeholder={settings.hasAiApiKey ? '已保存；留空则不修改' : '仅保存在本机'}
+            onChange={(e) => setSettings({ ...settings, aiApiKey: e.target.value })}
+          />
+        </label>
         <div className="field-pair">
           <label>最多行数<input type="number" min="1" value={settings.maxRows} onChange={(e) => setSettings({ ...settings, maxRows: Number(e.target.value) })} /></label>
           <label>最多页数<input type="number" min="1" value={settings.maxPages} onChange={(e) => setSettings({ ...settings, maxPages: Number(e.target.value) })} /></label>

@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { ProjectConfig } from '../../src/core/models';
-import { SettingsStore, type StorageAreaLike } from '../../src/platform/settings';
+import {
+  DEFAULT_APP_SETTINGS,
+  SettingsStore,
+  type StorageAreaLike,
+} from '../../src/platform/settings';
 
 const project: ProjectConfig = {
   id: 'project-1',
@@ -43,5 +47,32 @@ describe('project settings', () => {
     await store.saveProject({ ...project, name: 'Updated Games' });
 
     expect(await store.getProjects()).toEqual([{ ...project, name: 'Updated Games' }]);
+  });
+
+  it('preserves a stored API key when a settings form sends a blank key', async () => {
+    const area = new MemoryStorageArea();
+    const store = new SettingsStore(area);
+
+    expect(await store.getAppSettings()).toEqual(DEFAULT_APP_SETTINGS);
+    await store.saveAppSettings({
+      spreadsheetId: 'sheet-1',
+      activeProjectId: 'project-1',
+      running: true,
+      aiApiKey: 'secret-key',
+      maxRows: 500,
+      maxPages: 8,
+      googleConnected: true,
+    });
+    await store.saveAppSettings({ aiApiKey: '' });
+
+    expect(await store.getAppSettings()).toMatchObject({
+      spreadsheetId: 'sheet-1',
+      activeProjectId: 'project-1',
+      running: true,
+      aiApiKey: 'secret-key',
+      maxRows: 500,
+      maxPages: 8,
+      googleConnected: true,
+    });
   });
 });

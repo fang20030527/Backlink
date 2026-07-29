@@ -2,6 +2,37 @@ import { z } from 'zod';
 import type { ProjectConfig } from '../core/models';
 
 const PROJECTS_KEY = 'projects';
+const APP_SETTINGS_KEY = 'appSettings';
+
+export interface AppSettings {
+  spreadsheetId: string;
+  activeProjectId: string;
+  running: boolean;
+  aiApiKey: string;
+  maxRows: number;
+  maxPages: number;
+  googleConnected: boolean;
+}
+
+export const DEFAULT_APP_SETTINGS: AppSettings = {
+  spreadsheetId: '',
+  activeProjectId: '',
+  running: false,
+  aiApiKey: '',
+  maxRows: 1_000,
+  maxPages: 20,
+  googleConnected: false,
+};
+
+const appSettingsSchema: z.ZodType<AppSettings> = z.object({
+  spreadsheetId: z.string(),
+  activeProjectId: z.string(),
+  running: z.boolean(),
+  aiApiKey: z.string(),
+  maxRows: z.number().int().positive(),
+  maxPages: z.number().int().positive(),
+  googleConnected: z.boolean(),
+});
 
 export interface StorageAreaLike {
   get(key: string): Promise<Record<string, unknown>>;
@@ -44,5 +75,28 @@ export class SettingsStore {
       validated,
     ];
     await this.area.set({ [PROJECTS_KEY]: next });
+  }
+
+  async getProject(id: string): Promise<ProjectConfig | undefined> {
+    return (await this.getProjects()).find((project) => project.id === id);
+  }
+
+  async getAppSettings(): Promise<AppSettings> {
+    const result = await this.area.get(APP_SETTINGS_KEY);
+    return appSettingsSchema.parse({
+      ...DEFAULT_APP_SETTINGS,
+      ...(result[APP_SETTINGS_KEY] ?? {}),
+    });
+  }
+
+  async saveAppSettings(patch: Partial<AppSettings>): Promise<AppSettings> {
+    const current = await this.getAppSettings();
+    const next = appSettingsSchema.parse({
+      ...current,
+      ...patch,
+      aiApiKey: patch.aiApiKey?.trim() ? patch.aiApiKey : current.aiApiKey,
+    });
+    await this.area.set({ [APP_SETTINGS_KEY]: next });
+    return next;
   }
 }

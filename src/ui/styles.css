@@ -183,6 +183,8 @@ textarea:focus, input:focus, select:focus { border-color: var(--ink); box-shadow
 }
 .connection-card span { color: #aaa99f; font-size: 11px; }
 .text-button { grid-column: 2; border: 0; background: transparent; color: var(--acid); font-size: 11px; }
+.project-new { grid-column: auto; align-self: start; color: var(--ink); }
+.project-picker { display: grid; gap: 6px; margin-bottom: 14px; color: var(--muted); font-size: 11px; font-weight: 700; }
 
 .bottom-nav {
   position: fixed;

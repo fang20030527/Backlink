@@ -22,6 +22,8 @@ export interface UiSnapshot {
     spreadsheetId: string;
     aiProvider: ProjectConfig['aiProvider'];
     aiBaseUrl: string;
+    aiApiKey: string;
+    hasAiApiKey: boolean;
     maxRows: number;
     maxPages: number;
   };
@@ -36,6 +38,7 @@ export interface UiApi {
   regenerateAudit(id: string): Promise<void>;
   skipAudit(id: string): Promise<void>;
   saveProject(project: ProjectConfig): Promise<void>;
+  selectProject(id: string): Promise<void>;
   saveSettings(settings: UiSnapshot['settings']): Promise<void>;
   connectGoogle(): Promise<void>;
   exportDiagnostics(): Promise<void>;
@@ -53,18 +56,53 @@ async function send<T>(action: string, payload?: unknown): Promise<T> {
   return response.data as T;
 }
 
+async function requireOrigins(origins: string[]): Promise<void> {
+  const granted = await chrome.permissions.request({ origins });
+  if (!granted) {
+    throw new Error('未授予候选页面或 AI 服务的站点访问权限');
+  }
+}
+
+function originPattern(value: string): string {
+  const url = new URL(value);
+  return `${url.protocol}//${url.host}/*`;
+}
+
 export function createRuntimeUiApi(): UiApi {
   return {
     getSnapshot: () => send('getSnapshot'),
     pause: () => send('pause'),
-    resume: () => send('resume'),
+    resume: async () => {
+      await requireOrigins(['http://*/*', 'https://*/*']);
+      await send('resume');
+    },
     openTask: (id) => send('openTask', { id }),
-    fillAudit: (id, comment) => send('fillAudit', { id, comment }),
+    fillAudit: async (id, comment) => {
+      await requireOrigins(['http://*/*', 'https://*/*']);
+      await send('fillAudit', { id, comment });
+    },
     regenerateAudit: (id) => send('regenerateAudit', { id }),
     skipAudit: (id) => send('skipAudit', { id }),
-    saveProject: (project) => send('saveProject', project),
-    saveSettings: (settings) => send('saveSettings', settings),
+    saveProject: async (project) => {
+      await requireOrigins([originPattern(project.apiBaseUrl)]);
+      await send('saveProject', project);
+    },
+    selectProject: (id) => send('selectProject', { id }),
+    saveSettings: async (settings) => {
+      await requireOrigins([originPattern(settings.aiBaseUrl)]);
+      await send('saveSettings', settings);
+    },
     connectGoogle: () => send('connectGoogle'),
-    exportDiagnostics: () => send('exportDiagnostics'),
+    exportDiagnostics: async () => {
+      const contents = await send<string>('exportDiagnostics');
+      const url = URL.createObjectURL(new Blob([contents], {
+        type: 'application/json',
+      }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `backlink-workflow-diagnostics-${Date.now()}.json`;
+      link.click();
+      URL.revokeObjectURL(url);
+    },
   };
 }

@@ -15,6 +15,8 @@ const emptySnapshot: UiSnapshot = {
     spreadsheetId: '',
     aiProvider: 'gemini',
     aiBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+    aiApiKey: '',
+    hasAiApiKey: false,
     maxRows: 1_000,
     maxPages: 20,
   },

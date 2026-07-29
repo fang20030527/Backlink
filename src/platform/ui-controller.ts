@@ -1,0 +1,219 @@
+import type { BacklinkQueueRow, ProjectConfig } from '../core/models';
+import type { GoogleAuth } from './chrome';
+import type { DiagnosticLog } from './diagnostics';
+import type { SettingsStore } from './settings';
+import type { AuditStore } from '../workflow/audits';
+import type { CandidateTabGateway } from './candidate-tab';
+import type { WorkflowService } from './workflow-service';
+import type { GoogleSheetsApi } from '../sheets/client';
+import { ensureSchema } from '../sheets/schema';
+import type { UiSnapshot } from '../ui/api';
+
+interface UiControllerOptions {
+  auth: GoogleAuth;
+  api: GoogleSheetsApi;
+  settings: SettingsStore;
+  audits: AuditStore;
+  candidate: CandidateTabGateway;
+  workflow: WorkflowService;
+  diagnostics: DiagnosticLog;
+}
+
+export class UiController {
+  constructor(private readonly options: UiControllerOptions) {}
+
+  async dispatch(action: string, payload?: unknown): Promise<unknown> {
+    switch (action) {
+      case 'getSnapshot': return this.snapshot();
+      case 'pause': return this.pause();
+      case 'resume': return this.resume();
+      case 'openTask': return this.openTask(this.idFrom(payload));
+      case 'fillAudit': return this.fillAudit(payload);
+      case 'regenerateAudit': return this.regenerateAudit(this.idFrom(payload));
+      case 'skipAudit': return this.skipAudit(this.idFrom(payload));
+      case 'saveProject': return this.saveProject(payload as ProjectConfig);
+      case 'selectProject': return this.selectProject(this.idFrom(payload));
+      case 'saveSettings': return this.saveSettings(
+        payload as UiSnapshot['settings'],
+      );
+      case 'connectGoogle': return this.connectGoogle();
+      case 'exportDiagnostics': return JSON.stringify(
+        await this.options.diagnostics.list(),
+        null,
+        2,
+      );
+      default: throw new Error(`Unknown UI action: ${action}`);
+    }
+  }
+
+  async snapshot(): Promise<UiSnapshot> {
+    const [app, projects, audits] = await Promise.all([
+      this.options.settings.getAppSettings(),
+      this.options.settings.getProjects(),
+      this.options.audits.list(),
+    ]);
+    const activeProject = projects.find(({ id }) => id === app.activeProjectId)
+      ?? projects[0];
+    let rows: BacklinkQueueRow[] = [];
+    if (app.googleConnected && app.spreadsheetId && activeProject) {
+      rows = await this.options.workflow.queueRows();
+    }
+    const current = rows.find(({ status }) => (
+      status === 'claimed' || status === 'processing'
+    )) ?? null;
+    return {
+      running: app.running,
+      activeProjectId: activeProject?.id ?? '',
+      metrics: {
+        pending: rows.filter(({ status }) => status === 'pending').length,
+        skipped: rows.filter(({ status }) => status === 'skipped').length,
+        published: rows.filter(({ status }) => status === 'published').length,
+      },
+      currentTask: current
+        ? { id: current.id, phase: '分析并生成评论', url: current.url }
+        : null,
+      audits: audits.map((record) => ({
+        id: record.id,
+        domain: record.domain,
+        language: record.language,
+        adapter: record.adapter,
+        title: record.title,
+        comment: record.comment,
+        checks: record.checks,
+      })),
+      projects,
+      settings: {
+        googleConnected: app.googleConnected,
+        spreadsheetId: app.spreadsheetId,
+        aiProvider: activeProject?.aiProvider ?? 'gemini',
+        aiBaseUrl: activeProject?.apiBaseUrl
+          ?? 'https://generativelanguage.googleapis.com/v1beta',
+        aiApiKey: '',
+        hasAiApiKey: Boolean(app.aiApiKey),
+        maxRows: app.maxRows,
+        maxPages: app.maxPages,
+      },
+    };
+  }
+
+  private async pause(): Promise<void> {
+    await this.options.settings.saveAppSettings({ running: false });
+  }
+
+  private async resume(): Promise<void> {
+    const app = await this.options.settings.getAppSettings();
+    if (!app.googleConnected || !app.spreadsheetId) {
+      throw new Error('请先连接 Google 并设置 Spreadsheet ID');
+    }
+    if (!app.activeProjectId) throw new Error('请先创建并选择项目');
+    if (!app.aiApiKey) throw new Error('请先保存 AI API Key');
+    await this.options.settings.saveAppSettings({ running: true });
+    void this.options.workflow.wake();
+  }
+
+  private async openTask(id: string): Promise<void> {
+    const audit = await this.options.audits.get(id);
+    const row = audit
+      ? null
+      : (await this.options.workflow.queueRows()).find((item) => item.id === id);
+    const url = audit?.url ?? row?.url;
+    if (!url) throw new Error(`Task not found: ${id}`);
+    await this.options.candidate.open(url);
+  }
+
+  private async fillAudit(payload: unknown): Promise<void> {
+    const input = payload as { id?: unknown; comment?: unknown };
+    if (typeof input.id !== 'string' || typeof input.comment !== 'string') {
+      throw new Error('Invalid audit fill request');
+    }
+    const [record, project] = await Promise.all([
+      this.options.audits.get(input.id),
+      this.projectForAudit(input.id),
+    ]);
+    if (!record) throw new Error(`Audit not found: ${input.id}`);
+    await this.options.candidate.focusAndFill(record.url, record.form, {
+      author: project.authorName,
+      email: project.authorEmail,
+      website: project.siteUrl,
+      comment: input.comment,
+    });
+    await this.options.audits.save({ ...record, comment: input.comment });
+  }
+
+  private async regenerateAudit(id: string): Promise<void> {
+    const record = await this.options.audits.get(id);
+    if (!record) throw new Error(`Audit not found: ${id}`);
+    await this.options.workflow.regenerate(record);
+  }
+
+  private async skipAudit(id: string): Promise<void> {
+    const row = (await this.options.workflow.queueRows())
+      .find((item) => item.id === id);
+    if (row?.status === 'filled') {
+      const app = await this.options.settings.getAppSettings();
+      const { QueueRepository } = await import('../sheets/repositories');
+      await new QueueRepository(this.options.api, app.spreadsheetId)
+        .transition(id, 'filled', 'skipped', { skipReason: 'user_skipped' });
+    }
+    await this.options.audits.remove(id);
+  }
+
+  private async saveProject(project: ProjectConfig): Promise<void> {
+    await this.options.settings.saveProject(project);
+    await this.options.settings.saveAppSettings({ activeProjectId: project.id });
+  }
+
+  private async selectProject(id: string): Promise<void> {
+    if (!await this.options.settings.getProject(id)) {
+      throw new Error(`Project not found: ${id}`);
+    }
+    await this.options.settings.saveAppSettings({ activeProjectId: id });
+  }
+
+  private async saveSettings(
+    settings: UiSnapshot['settings'],
+  ): Promise<void> {
+    const app = await this.options.settings.getAppSettings();
+    const project = app.activeProjectId
+      ? await this.options.settings.getProject(app.activeProjectId)
+      : undefined;
+    if (project) {
+      await this.options.settings.saveProject({
+        ...project,
+        aiProvider: settings.aiProvider,
+        apiBaseUrl: settings.aiBaseUrl,
+      });
+    }
+    const saved = await this.options.settings.saveAppSettings({
+      spreadsheetId: settings.spreadsheetId.trim(),
+      aiApiKey: settings.aiApiKey,
+      maxRows: settings.maxRows,
+      maxPages: settings.maxPages,
+    });
+    if (saved.googleConnected && saved.spreadsheetId) {
+      await ensureSchema(this.options.api, saved.spreadsheetId);
+    }
+  }
+
+  private async connectGoogle(): Promise<void> {
+    await this.options.auth.getToken(true);
+    const app = await this.options.settings.saveAppSettings({
+      googleConnected: true,
+    });
+    if (app.spreadsheetId) await ensureSchema(this.options.api, app.spreadsheetId);
+  }
+
+  private idFrom(payload: unknown): string {
+    const id = (payload as { id?: unknown } | undefined)?.id;
+    if (typeof id !== 'string' || !id) throw new Error('Task ID is required');
+    return id;
+  }
+
+  private async projectForAudit(id: string): Promise<ProjectConfig> {
+    const record = await this.options.audits.get(id);
+    if (!record) throw new Error(`Audit not found: ${id}`);
+    const project = await this.options.settings.getProject(record.projectId);
+    if (!project) throw new Error(`Project not found: ${record.projectId}`);
+    return project;
+  }
+}

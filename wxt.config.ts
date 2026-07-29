@@ -8,6 +8,13 @@ if (!googleOAuthClientId) {
 
 export default defineConfig({
   modules: ['@wxt-dev/module-react'],
+  hooks: {
+    'build:manifestGenerated': (_wxt, manifest) => {
+      const runtimeOnly = new Set(['http://*/*', 'https://*/*']);
+      manifest.host_permissions = manifest.host_permissions
+        ?.filter((permission: string) => !runtimeOnly.has(permission));
+    },
+  },
   manifest: {
     name: 'Backlink Comment Workflow',
     permissions: ['sidePanel', 'scripting', 'tabs', 'storage', 'identity', 'alarms'],

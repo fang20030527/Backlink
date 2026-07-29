@@ -15,7 +15,8 @@ export type SkipReason =
   | 'no_comment_form'
   | 'no_website_field'
   | 'unsupported_form'
-  | 'page_error';
+  | 'page_error'
+  | 'user_skipped';
 
 export type DiscoveryProvider = 'ahrefs' | 'semrush';
 

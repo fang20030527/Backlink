@@ -8,6 +8,7 @@ import type {
   QueueStatus,
 } from '../core/models';
 import type { PublishOutcome } from '../publish/publisher';
+import type { AuditRecord } from './audits';
 
 interface WorkflowQueue {
   claimNext(instanceId: string, now: Date): Promise<BacklinkQueueRow | null>;
@@ -41,6 +42,10 @@ interface WorkflowDependencies {
   };
   logs: { append(row: PublishedLogRow): Promise<unknown> };
   domains: { upsert(rows: DiscoveredDomainRow[]): Promise<unknown> };
+  audits: { save(record: AuditRecord): Promise<unknown> };
+  errors?: {
+    record(error: unknown, task: BacklinkQueueRow): Promise<unknown>;
+  };
   state: { isPaused(): Promise<boolean> };
   clock: () => Date;
 }
@@ -87,7 +92,8 @@ export class WorkflowRunner {
       });
       await this.persistOutcome(task, project, analysis, comment, outcome);
       return 'processed';
-    } catch {
+    } catch (error) {
+      await this.dependencies.errors?.record(error, task);
       await this.dependencies.queue.transition(
         task.id,
         'processing',
@@ -112,6 +118,20 @@ export class WorkflowRunner {
     outcome: PublishOutcome,
   ): Promise<void> {
     if (outcome.result === 'filled') {
+      if (!analysis.form) throw new Error('Filled candidate has no form map');
+      await this.dependencies.audits.save({
+        id: task.id,
+        projectId: task.projectId,
+        url: task.url,
+        domain: new URL(task.url).hostname,
+        language: analysis.language,
+        adapter: analysis.form.adapter,
+        title: analysis.title,
+        comment,
+        checks: ['语言一致', '无链接', '相关性检查通过'],
+        form: analysis.form,
+        createdAt: this.dependencies.clock().toISOString(),
+      });
       await this.dependencies.queue.transition(
         task.id,
         'processing',

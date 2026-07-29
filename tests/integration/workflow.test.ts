@@ -94,6 +94,7 @@ describe('recoverable workflow', () => {
     const publisher = {
       publish: vi.fn().mockResolvedValue({ result: 'filled' }),
     };
+    const audits = { save: vi.fn().mockResolvedValue(undefined) };
     const runner = new WorkflowRunner({
       instanceId: 'worker-a',
       queue,
@@ -103,6 +104,7 @@ describe('recoverable workflow', () => {
       publisher,
       logs: { append: vi.fn() },
       domains: { upsert: vi.fn() },
+      audits,
       state: { isPaused: vi.fn().mockResolvedValue(false) },
       clock: () => new Date('2026-07-29T01:00:00.000Z'),
     });
@@ -123,6 +125,12 @@ describe('recoverable workflow', () => {
       {},
     );
     expect(publisher.publish).toHaveBeenCalledOnce();
+    expect(audits.save).toHaveBeenCalledWith(expect.objectContaining({
+      id: 'queue-2',
+      url: 'https://blog.example/queue-2/',
+      comment: 'A relevant comment.',
+      form: validAnalysis.form,
+    }));
   });
 });
 
