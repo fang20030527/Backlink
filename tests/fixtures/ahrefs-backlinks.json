@@ -1,0 +1,14 @@
+{
+  "data": {
+    "backlinks": [
+      {
+        "urlFrom": "https://blog.example.com/article/?utm_source=fixture",
+        "domainFrom": "blog.example.com"
+      },
+      {
+        "urlFrom": "not-a-url",
+        "domainFrom": "invalid.example"
+      }
+    ]
+  }
+}
