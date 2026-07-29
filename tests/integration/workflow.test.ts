@@ -1,0 +1,152 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { CandidateAnalysis } from '../../src/candidate/contracts';
+import type { BacklinkQueueRow, ProjectConfig } from '../../src/core/models';
+import { DiagnosticLog } from '../../src/platform/diagnostics';
+import { WorkflowRunner } from '../../src/workflow/runner';
+
+const task = (id: string): BacklinkQueueRow => ({
+  id,
+  projectId: 'project-1',
+  url: `https://blog.example/${id}/`,
+  sourceDomain: 'blog.example',
+  sourceType: 'ahrefs',
+  referrerUrl: '',
+  pageType: 'unknown',
+  status: 'pending',
+  skipReason: '',
+  claimedBy: '',
+  leaseUntil: '',
+  createdAt: '2026-07-29T00:00:00.000Z',
+  updatedAt: '2026-07-29T00:00:00.000Z',
+});
+
+const project: ProjectConfig = {
+  id: 'project-1',
+  name: 'Games',
+  siteUrl: 'https://games.example/',
+  siteDescription: 'Puzzle games',
+  keywords: ['puzzle'],
+  language: 'en',
+  authorName: 'Alex',
+  authorEmail: 'alex@example.com',
+  commentStyle: 'Helpful',
+  aiProvider: 'gemini',
+  model: 'gemini-test',
+  apiBaseUrl: 'https://generativelanguage.googleapis.com/',
+  publishMode: 'manual',
+  allowlistedDomains: [],
+  discoveryProvider: 'ahrefs',
+  perDomainDelayMs: 60_000,
+  globalDelayMs: 10_000,
+};
+
+const skippedAnalysis: CandidateAnalysis = {
+  publishable: false,
+  skipReason: 'captcha',
+  title: '',
+  text: '',
+  language: 'und',
+  existingComments: [],
+  discoveredDomains: [],
+  form: null,
+};
+
+const validAnalysis: CandidateAnalysis = {
+  publishable: true,
+  skipReason: '',
+  title: 'Article',
+  text: 'Specific article context.',
+  language: 'en',
+  existingComments: [],
+  discoveredDomains: ['player.example'],
+  form: {
+    adapter: 'wordpress',
+    confidence: 1,
+    selectors: {
+      author: '#author',
+      email: '#email',
+      website: '#url',
+      comment: '#comment',
+      submit: '#submit',
+    },
+  },
+};
+
+describe('recoverable workflow', () => {
+  it('skips an obstacle and continues to the next task in the bounded batch', async () => {
+    const first = task('queue-1');
+    const second = task('queue-2');
+    const queue = {
+      claimNext: vi.fn()
+        .mockResolvedValueOnce({ ...first, status: 'claimed' })
+        .mockResolvedValueOnce({ ...second, status: 'claimed' }),
+      transition: vi.fn().mockImplementation(async (
+        _id,
+        _from,
+        to,
+      ) => ({ ...second, status: to })),
+    };
+    const candidate = {
+      analyze: vi.fn()
+        .mockResolvedValueOnce(skippedAnalysis)
+        .mockResolvedValueOnce(validAnalysis),
+    };
+    const publisher = {
+      publish: vi.fn().mockResolvedValue({ result: 'filled' }),
+    };
+    const runner = new WorkflowRunner({
+      instanceId: 'worker-a',
+      queue,
+      projects: { get: vi.fn().mockResolvedValue(project) },
+      candidate,
+      comments: { generate: vi.fn().mockResolvedValue('A relevant comment.') },
+      publisher,
+      logs: { append: vi.fn() },
+      domains: { upsert: vi.fn() },
+      state: { isPaused: vi.fn().mockResolvedValue(false) },
+      clock: () => new Date('2026-07-29T01:00:00.000Z'),
+    });
+
+    await runner.runBatch(2);
+
+    expect(queue.claimNext).toHaveBeenCalledTimes(2);
+    expect(queue.transition).toHaveBeenCalledWith(
+      'queue-1',
+      'processing',
+      'skipped',
+      { skipReason: 'captcha' },
+    );
+    expect(queue.transition).toHaveBeenCalledWith(
+      'queue-2',
+      'processing',
+      'filled',
+      {},
+    );
+    expect(publisher.publish).toHaveBeenCalledOnce();
+  });
+});
+
+describe('redacted diagnostics', () => {
+  it('redacts tokens, API keys, and email addresses and keeps a bounded history', async () => {
+    let stored: Awaited<ReturnType<DiagnosticLog['list']>> = [];
+    const storage = {
+      get: vi.fn(async () => structuredClone(stored)),
+      set: vi.fn(async (events) => { stored = structuredClone(events); }),
+    };
+    const diagnostics = new DiagnosticLog(storage, 2);
+
+    await diagnostics.add('error', 'request_failed', {
+      authorization: 'Bearer secret-token',
+      apiKey: 'secret-key',
+      message: 'Contact alex@example.com',
+    });
+    await diagnostics.add('info', 'second', {});
+    await diagnostics.add('info', 'third', {});
+
+    const events = await diagnostics.list();
+    expect(events).toHaveLength(2);
+    expect(JSON.stringify(events)).not.toContain('secret-token');
+    expect(JSON.stringify(events)).not.toContain('secret-key');
+    expect(JSON.stringify(events)).not.toContain('alex@example.com');
+  });
+});

@@ -1,0 +1,170 @@
+import type { CandidateAnalysis } from '../candidate/contracts';
+import { stableId } from '../core/ids';
+import type {
+  BacklinkQueueRow,
+  DiscoveredDomainRow,
+  ProjectConfig,
+  PublishedLogRow,
+  QueueStatus,
+} from '../core/models';
+import type { PublishOutcome } from '../publish/publisher';
+
+interface WorkflowQueue {
+  claimNext(instanceId: string, now: Date): Promise<BacklinkQueueRow | null>;
+  transition(
+    id: string,
+    from: QueueStatus,
+    to: QueueStatus,
+    patch: Partial<BacklinkQueueRow>,
+  ): Promise<unknown>;
+}
+
+interface WorkflowDependencies {
+  instanceId: string;
+  queue: WorkflowQueue;
+  projects: { get(id: string): Promise<ProjectConfig | undefined> };
+  candidate: { analyze(url: string): Promise<CandidateAnalysis> };
+  comments: {
+    generate(
+      task: BacklinkQueueRow,
+      analysis: CandidateAnalysis,
+      project: ProjectConfig,
+    ): Promise<string>;
+  };
+  publisher: {
+    publish(input: {
+      url: string;
+      project: ProjectConfig;
+      form: NonNullable<CandidateAnalysis['form']>;
+      comment: string;
+    }): Promise<PublishOutcome>;
+  };
+  logs: { append(row: PublishedLogRow): Promise<unknown> };
+  domains: { upsert(rows: DiscoveredDomainRow[]): Promise<unknown> };
+  state: { isPaused(): Promise<boolean> };
+  clock: () => Date;
+}
+
+export class WorkflowRunner {
+  constructor(private readonly dependencies: WorkflowDependencies) {}
+
+  async runOne(): Promise<'idle' | 'skipped' | 'processed'> {
+    if (await this.dependencies.state.isPaused()) return 'idle';
+    const now = this.dependencies.clock();
+    const task = await this.dependencies.queue.claimNext(
+      this.dependencies.instanceId,
+      now,
+    );
+    if (!task) return 'idle';
+
+    await this.dependencies.queue.transition(task.id, 'claimed', 'processing', {});
+    try {
+      const analysis = await this.dependencies.candidate.analyze(task.url);
+      if (!analysis.publishable) {
+        await this.dependencies.queue.transition(
+          task.id,
+          'processing',
+          'skipped',
+          { skipReason: analysis.skipReason },
+        );
+        return 'skipped';
+      }
+
+      const project = await this.dependencies.projects.get(task.projectId);
+      if (!project) throw new Error(`Project not found: ${task.projectId}`);
+      if (!analysis.form) throw new Error('Publishable candidate has no form map');
+
+      const comment = await this.dependencies.comments.generate(
+        task,
+        analysis,
+        project,
+      );
+      const outcome = await this.dependencies.publisher.publish({
+        url: task.url,
+        project,
+        form: analysis.form,
+        comment,
+      });
+      await this.persistOutcome(task, project, analysis, comment, outcome);
+      return 'processed';
+    } catch {
+      await this.dependencies.queue.transition(
+        task.id,
+        'processing',
+        'failed',
+        {},
+      );
+      return 'processed';
+    }
+  }
+
+  async runBatch(maxTasks = 10): Promise<void> {
+    for (let index = 0; index < maxTasks; index += 1) {
+      if (await this.runOne() === 'idle') break;
+    }
+  }
+
+  private async persistOutcome(
+    task: BacklinkQueueRow,
+    project: ProjectConfig,
+    analysis: CandidateAnalysis,
+    comment: string,
+    outcome: PublishOutcome,
+  ): Promise<void> {
+    if (outcome.result === 'filled') {
+      await this.dependencies.queue.transition(
+        task.id,
+        'processing',
+        'filled',
+        {},
+      );
+      return;
+    }
+
+    const now = this.dependencies.clock();
+    await this.dependencies.logs.append({
+      id: await stableId([task.id, now.toISOString(), outcome.result]),
+      queueId: task.id,
+      projectId: task.projectId,
+      url: task.url,
+      mode: project.publishMode,
+      comment,
+      submittedAt: now.toISOString(),
+      result: outcome.result,
+      resultUrl: outcome.resultUrl,
+    });
+
+    if (outcome.result === 'unknown') {
+      await this.dependencies.queue.transition(
+        task.id,
+        'processing',
+        'failed',
+        {},
+      );
+      return;
+    }
+
+    await this.dependencies.queue.transition(
+      task.id,
+      'processing',
+      'published',
+      {},
+    );
+    const domains = await Promise.all(
+      analysis.discoveredDomains.map(async (domain): Promise<DiscoveredDomainRow> => ({
+        id: await stableId([task.projectId, domain]),
+        projectId: task.projectId,
+        domain,
+        sourceUrl: task.url,
+        sourceProvider: project.discoveryProvider,
+        status: 'new',
+        skipReason: '',
+        claimedBy: '',
+        leaseUntil: '',
+        discoveredAt: now.toISOString(),
+        updatedAt: now.toISOString(),
+      })),
+    );
+    if (domains.length > 0) await this.dependencies.domains.upsert(domains);
+  }
+}
