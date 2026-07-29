@@ -57,7 +57,7 @@
 - `AiProvider` is consumed by `ProjectConfig` and `GenerateRequest`.
 - `getAiProviderPreset` is consumed by both React settings forms.
 
-- [ ] **Step 1: Write the failing schema and preset tests**
+- [x] **Step 1: Write the failing schema and preset tests**
 
 Add these imports and tests to `tests/unit/settings.test.ts`:
 
@@ -90,7 +90,7 @@ it('defines and accepts the EvoLink DeepSeek V4 preset', () => {
 });
 ```
 
-- [ ] **Step 2: Run the focused test and verify it fails**
+- [x] **Step 2: Run the focused test and verify it fails**
 
 Run:
 
@@ -100,7 +100,7 @@ npx vitest run tests/unit/settings.test.ts
 
 Expected: FAIL because `src/ai/providers.ts` does not exist and the provider schema rejects `evolink-deepseek-v4`.
 
-- [ ] **Step 3: Add the provider preset module**
+- [x] **Step 3: Add the provider preset module**
 
 Create `src/ai/providers.ts`:
 
@@ -171,7 +171,7 @@ aiProvider: z.enum([
 ]),
 ```
 
-- [ ] **Step 4: Run the focused test and type check**
+- [x] **Step 4: Run the focused test and type check**
 
 Run:
 
@@ -182,7 +182,7 @@ npx tsc --noEmit
 
 Expected: both commands PASS.
 
-- [ ] **Step 5: Commit the provider identity**
+- [x] **Step 5: Commit the provider identity**
 
 ```bash
 git add src/ai/providers.ts src/core/models.ts src/platform/settings.ts tests/unit/settings.test.ts
@@ -205,7 +205,7 @@ git commit -m "feat: add EvoLink provider preset"
 - Produces: `AiClient.generate(request): Promise<string>` with EvoLink routing and `AiRequestError` failures containing safe diagnostic fields.
 - Existing Gemini and generic OpenAI-compatible request behavior remains unchanged.
 
-- [ ] **Step 1: Write failing EvoLink request and error tests**
+- [x] **Step 1: Write failing EvoLink request and error tests**
 
 Import `AiRequestError`, then add the following cases inside
 `describe('AI providers', ...)` in `tests/unit/ai.test.ts`:
@@ -279,7 +279,7 @@ it.each([
 });
 ```
 
-- [ ] **Step 2: Run the focused test and verify it fails**
+- [x] **Step 2: Run the focused test and verify it fails**
 
 Run:
 
@@ -291,7 +291,7 @@ Expected: FAIL because `src/ai/errors.ts` does not exist,
 `GenerateRequest.provider` does not accept EvoLink, and failures still return
 `AI request failed: <status>`.
 
-- [ ] **Step 3: Implement dedicated EvoLink routing and error mapping**
+- [x] **Step 3: Implement dedicated EvoLink routing and error mapping**
 
 Create `src/ai/errors.ts`:
 
@@ -444,7 +444,7 @@ private callChatCompletions(request: GenerateRequest): Promise<Response> {
 }
 ```
 
-- [ ] **Step 4: Run AI and workflow tests**
+- [x] **Step 4: Run AI and workflow tests**
 
 Run:
 
@@ -454,7 +454,7 @@ npx vitest run tests/unit/ai.test.ts tests/integration/workflow.test.ts
 
 Expected: both test files PASS and existing Gemini/OpenAI-compatible behavior remains green.
 
-- [ ] **Step 5: Commit the client integration**
+- [x] **Step 5: Commit the client integration**
 
 ```bash
 git add src/ai/client.ts src/ai/errors.ts tests/unit/ai.test.ts
@@ -482,7 +482,7 @@ git commit -m "feat: call EvoLink DeepSeek V4"
 - Produces: selecting EvoLink updates provider, model, and Base URL in one state transition.
 - `UiController.saveSettings` persists `aiProvider`, `model`, and `apiBaseUrl` to the active project.
 
-- [ ] **Step 1: Add failing project-form and settings-form tests**
+- [x] **Step 1: Add failing project-form and settings-form tests**
 
 Add `aiModel: 'gemini-test'` to both settings fixtures in
 `tests/unit/ui.test.tsx` and `tests/unit/scaffold.test.tsx`.
@@ -614,7 +614,7 @@ describe('UI settings boundary', () => {
 });
 ```
 
-- [ ] **Step 2: Run the UI test and verify it fails**
+- [x] **Step 2: Run the UI test and verify it fails**
 
 Run:
 
@@ -624,7 +624,7 @@ npx vitest run tests/unit/ui.test.tsx tests/unit/scaffold.test.tsx tests/unit/ui
 
 Expected: FAIL because EvoLink is not an option and `UiSnapshot.settings` has no `aiModel`.
 
-- [ ] **Step 3: Carry the model through the UI snapshot and controller**
+- [x] **Step 3: Carry the model through the UI snapshot and controller**
 
 Add the field in `src/ui/api.ts`:
 
@@ -670,7 +670,7 @@ await this.options.settings.saveProject({
 });
 ```
 
-- [ ] **Step 4: Apply the preset in the project form**
+- [x] **Step 4: Apply the preset in the project form**
 
 Import the preset helper in `src/ui/components/ProjectForm.tsx`:
 
@@ -708,7 +708,7 @@ Replace the provider select handler and add the option:
 </select>
 ```
 
-- [ ] **Step 5: Apply the preset in system settings**
+- [x] **Step 5: Apply the preset in system settings**
 
 Import the preset helper in `src/ui/pages/SettingsPage.tsx`:
 
@@ -761,7 +761,7 @@ Replace the provider select and insert the model field:
 
 Keep the existing Base URL and password fields after the new model field.
 
-- [ ] **Step 6: Run UI, settings, and type tests**
+- [x] **Step 6: Run UI, settings, and type tests**
 
 Run:
 
@@ -772,7 +772,7 @@ npx tsc --noEmit
 
 Expected: all tests and the type check PASS.
 
-- [ ] **Step 7: Commit settings integration**
+- [x] **Step 7: Commit settings integration**
 
 ```bash
 git add src/ui/api.ts src/platform/ui-controller.ts src/ui/components/ProjectForm.tsx src/ui/pages/SettingsPage.tsx tests/unit/ui.test.tsx tests/unit/scaffold.test.tsx tests/unit/ui-controller.test.ts
@@ -799,7 +799,7 @@ git commit -m "feat: configure EvoLink from extension settings"
 - Produces: structured, secret-safe AI diagnostics, a verified extension build, and one successful real EvoLink response.
 - No source file receives the real API key.
 
-- [ ] **Step 1: Write the failing safe-diagnostics test**
+- [x] **Step 1: Write the failing safe-diagnostics test**
 
 Import `AiRequestError` and the not-yet-defined diagnostic mapper, then add this case to
 `tests/integration/workflow.test.ts`:
@@ -829,7 +829,7 @@ it('exposes only structured metadata for EvoLink request diagnostics', () => {
 });
 ```
 
-- [ ] **Step 2: Route AI failures to structured diagnostics**
+- [x] **Step 2: Route AI failures to structured diagnostics**
 
 Add the exact diagnostic mapper to `src/ai/errors.ts`:
 
@@ -892,7 +892,7 @@ private async recordWorkflowError(
 }
 ```
 
-- [ ] **Step 3: Run the diagnostics test**
+- [x] **Step 3: Run the diagnostics test**
 
 Run:
 
@@ -903,7 +903,7 @@ npx vitest run tests/integration/workflow.test.ts
 Expected: PASS, and the structured EvoLink diagnostic contains no API key,
 prompt, candidate URL, or upstream response body.
 
-- [ ] **Step 4: Verify optional origin permission behavior**
+- [x] **Step 4: Verify optional origin permission behavior**
 
 Run:
 
@@ -915,7 +915,7 @@ Expected: PASS. `createRuntimeUiApi.saveProject` and `saveSettings` continue to
 derive `https://direct.evolink.ai/*` from the saved Base URL through
 `originPattern`, so no new required host permission is added.
 
-- [ ] **Step 5: Run the complete local quality gate**
+- [x] **Step 5: Run the complete local quality gate**
 
 Run with the repository's required non-secret build-time OAuth test value:
 
@@ -926,7 +926,7 @@ GOOGLE_OAUTH_CLIENT_ID=test.apps.googleusercontent.com npm run check
 Expected: TypeScript reports no errors, all Vitest suites pass, and WXT creates
 the production extension build.
 
-- [ ] **Step 6: Inspect the built manifest**
+- [x] **Step 6: Inspect the built manifest**
 
 Run:
 
@@ -950,7 +950,7 @@ Expected:
 }
 ```
 
-- [ ] **Step 7: Run a minimal real API request without persisting the key**
+- [x] **Step 7: Run a minimal real API request without persisting the key**
 
 Start a temporary interactive shell command that reads the key silently:
 
@@ -990,7 +990,7 @@ Enter the user-supplied key only at the silent prompt. Expected output:
 The command prints neither the key nor the response content and unsets the
 environment variable before the shell exits.
 
-- [ ] **Step 8: Scan tracked changes for accidental secrets**
+- [x] **Step 8: Scan tracked changes for accidental secrets**
 
 Run:
 
@@ -1004,7 +1004,7 @@ Expected: `git diff --check` is silent, `git grep` finds no API key, and status
 contains only intentional source/test changes plus the pre-existing untracked
 `.DS_Store`.
 
-- [ ] **Step 9: Commit diagnostics and verification changes**
+- [x] **Step 9: Commit diagnostics and verification changes**
 
 ```bash
 git add src/ai/errors.ts src/platform/workflow-service.ts tests/integration/workflow.test.ts
