@@ -28,6 +28,6 @@ export function buildCommentPrompt({
     '- Return plain text only, with no Markdown.',
     '- Do not invent personal experience or unverifiable claims.',
     '- Do not use generic praise, keyword stuffing, or sales language.',
-    '- Do not include a URL; the website belongs in the form website field.',
+    '- Do not include any URL or link; link placement is handled separately.',
   ].filter(Boolean).join('\n');
 }

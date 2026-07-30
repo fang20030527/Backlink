@@ -3,10 +3,16 @@ export interface SubmissionSignals {
   successText: string;
   errorText: string;
   comments: string[];
+  submittedCommentFound?: boolean;
+  submittedLinkFound?: boolean;
 }
 
 export interface SubmissionOutcome {
-  result: 'published' | 'pending_moderation' | 'unknown';
+  result:
+    | 'published'
+    | 'pending_moderation'
+    | 'comment_published_link_removed'
+    | 'unknown';
   resultUrl: string;
 }
 
@@ -18,7 +24,18 @@ export function verifySubmission(
   before: SubmissionSignals,
   after: SubmissionSignals,
   submittedComment: string,
+  expectedLinkUrl = '',
 ): SubmissionOutcome {
+  if (
+    expectedLinkUrl
+    && after.submittedCommentFound === true
+    && after.submittedLinkFound === false
+  ) {
+    return {
+      result: 'comment_published_link_removed',
+      resultUrl: after.url,
+    };
+  }
   const success = normalizeText(after.successText);
   if (/awaiting moderation|held for moderation|pending moderation/.test(success)) {
     return { result: 'pending_moderation', resultUrl: after.url };

@@ -78,7 +78,11 @@ export interface PublishedLogRow {
   mode: 'manual' | 'automatic';
   comment: string;
   submittedAt: string;
-  result: 'published' | 'pending_moderation' | 'unknown';
+  result:
+    | 'published'
+    | 'pending_moderation'
+    | 'comment_published_link_removed'
+    | 'unknown';
   resultUrl: string;
 }
 

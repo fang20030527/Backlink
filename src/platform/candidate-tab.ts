@@ -54,9 +54,13 @@ class ChromePublishingPage implements PublishingPage {
     });
   }
 
-  snapshotSubmissionSignals(): Promise<SubmissionSignals> {
+  snapshotSubmissionSignals(input?: {
+    submittedComment: string;
+    expectedLinkUrl: string;
+  }): Promise<SubmissionSignals> {
     return chrome.tabs.sendMessage(this.tabId, {
       type: 'SNAPSHOT_SUBMISSION_SIGNALS',
+      input,
     });
   }
 }

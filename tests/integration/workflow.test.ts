@@ -147,6 +147,73 @@ describe('recoverable workflow', () => {
       form: validAnalysis.form,
     }));
   });
+
+  it('records a removed body link as failed without another attempt', async () => {
+    const bodyTask = {
+      ...task('queue-body'),
+      linkPlacement: 'body_link_fallback' as const,
+    };
+    const queue = {
+      claimNext: vi.fn().mockResolvedValueOnce({
+        ...bodyTask,
+        status: 'claimed',
+      }),
+      transition: vi.fn().mockImplementation(async (
+        _id,
+        _from,
+        to,
+      ) => ({ ...bodyTask, status: to })),
+    };
+    const publisher = {
+      publish: vi.fn().mockResolvedValue({
+        result: 'comment_published_link_removed',
+        resultUrl: bodyTask.url,
+      }),
+    };
+    const logs = { append: vi.fn().mockResolvedValue(undefined) };
+    const runner = new WorkflowRunner({
+      instanceId: 'worker-a',
+      queue,
+      projects: { get: vi.fn().mockResolvedValue(project) },
+      candidate: {
+        analyze: vi.fn().mockResolvedValue({
+          ...validAnalysis,
+          linkPlacement: 'body_link_fallback',
+          form: {
+            ...validAnalysis.form!,
+            selectors: {
+              ...validAnalysis.form!.selectors,
+              website: null,
+            },
+          },
+        }),
+      },
+      comments: {
+        generate: vi.fn().mockResolvedValue(
+          'A specific first sentence. A useful second sentence.',
+        ),
+      },
+      publisher,
+      logs,
+      domains: { upsert: vi.fn() },
+      audits: { save: vi.fn() },
+      state: { isPaused: vi.fn().mockResolvedValue(false) },
+      clock: () => new Date('2026-07-29T01:00:00.000Z'),
+    });
+
+    await runner.runOne();
+
+    expect(publisher.publish).toHaveBeenCalledOnce();
+    expect(logs.append).toHaveBeenCalledWith(expect.objectContaining({
+      result: 'comment_published_link_removed',
+    }));
+    expect(queue.transition).toHaveBeenCalledWith(
+      bodyTask.id,
+      'processing',
+      'failed',
+      {},
+    );
+  });
 });
 
 describe('redacted diagnostics', () => {

@@ -13,12 +13,53 @@ type CandidateMessage =
   | { type: 'ANALYZE_CANDIDATE'; policy?: CandidateProbePolicy }
   | { type: 'FILL_COMMENT'; form: CommentFormMap; values: CommentFormValues }
   | { type: 'SUBMIT_COMMENT'; form: CommentFormMap }
-  | { type: 'SNAPSHOT_SUBMISSION_SIGNALS' };
+  | {
+    type: 'SNAPSHOT_SUBMISSION_SIGNALS';
+    input?: { submittedComment: string; expectedLinkUrl: string };
+  };
 
-function submissionSignals() {
+function normalizeText(value: string): string {
+  return value.replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+function plainText(value: string): string {
+  const template = document.createElement('template');
+  template.innerHTML = value;
+  return template.content.textContent ?? value;
+}
+
+function submissionSignals(input?: {
+  submittedComment: string;
+  expectedLinkUrl: string;
+}) {
   const texts = (selector: string) => [...document.querySelectorAll(selector)]
     .map((element) => element.textContent?.replace(/\s+/g, ' ').trim() ?? '')
     .filter(Boolean);
+  const commentElements = [
+    ...document.querySelectorAll<HTMLElement>(
+      '.comment-content, [itemprop="commentText"]',
+    ),
+  ];
+  const submittedText = input
+    ? normalizeText(plainText(input.submittedComment))
+    : '';
+  const submittedElement = submittedText
+    ? commentElements.find((element) => (
+      normalizeText(element.textContent ?? '') === submittedText
+    ))
+    : undefined;
+  const submittedLinkFound = input?.expectedLinkUrl && submittedElement
+    ? [...submittedElement.querySelectorAll<HTMLAnchorElement>('a[href]')]
+      .some((anchor) => {
+        try {
+          return new URL(anchor.href).href === new URL(
+            input.expectedLinkUrl,
+          ).href;
+        } catch {
+          return false;
+        }
+      })
+    : undefined;
   return {
     url: location.href,
     successText: texts(
@@ -29,6 +70,10 @@ function submissionSignals() {
       '.comment-form-error, [role="alert"], .error',
     ).join(' '),
     comments: texts('.comment-content, [itemprop="commentText"]').slice(0, 100),
+    ...(input ? {
+      submittedCommentFound: Boolean(submittedElement),
+      submittedLinkFound: Boolean(submittedLinkFound),
+    } : {}),
   };
 }
 
@@ -55,7 +100,7 @@ export default defineContentScript({
         return Promise.resolve({ ok: true });
       }
       if (message.type === 'SNAPSHOT_SUBMISSION_SIGNALS') {
-        return Promise.resolve(submissionSignals());
+        return Promise.resolve(submissionSignals(message.input));
       }
       return undefined;
     });

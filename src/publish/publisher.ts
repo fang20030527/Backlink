@@ -8,7 +8,10 @@ import { verifySubmission } from './verify';
 export interface PublishingPage {
   fill(form: CommentFormMap, values: CommentFormValues): Promise<void>;
   submit(form: CommentFormMap): Promise<void>;
-  snapshotSubmissionSignals(): Promise<SubmissionSignals>;
+  snapshotSubmissionSignals(input?: {
+    submittedComment: string;
+    expectedLinkUrl: string;
+  }): Promise<SubmissionSignals>;
 }
 
 export interface PublishRateLimiter {
@@ -71,8 +74,19 @@ export class Publisher {
       });
       const before = await this.page.snapshotSubmissionSignals();
       await this.page.submit(input.form);
-      const after = await this.page.snapshotSubmissionSignals();
-      return verifySubmission(before, after, input.comment);
+      const expectedLinkUrl = input.form.selectors.website
+        ? ''
+        : input.project.siteUrl;
+      const after = await this.page.snapshotSubmissionSignals({
+        submittedComment: input.comment,
+        expectedLinkUrl,
+      });
+      return verifySubmission(
+        before,
+        after,
+        input.comment,
+        expectedLinkUrl,
+      );
     } finally {
       this.submitting = false;
     }

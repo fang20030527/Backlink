@@ -24,7 +24,7 @@ const formSchema: z.ZodType<CommentFormMap> = z.object({
   selectors: z.object({
     author: z.string().min(1),
     email: z.string().min(1),
-    website: z.string().min(1),
+    website: z.string().min(1).nullable(),
     comment: z.string().min(1),
     submit: z.string().min(1),
   }),

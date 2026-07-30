@@ -110,6 +110,47 @@ describe('publishing modes', () => {
 
     expect(page.submit).toHaveBeenCalledTimes(1);
   });
+
+  it('does not retry when a submitted body link is removed', async () => {
+    const page: PublishingPage = {
+      fill: vi.fn().mockResolvedValue(undefined),
+      submit: vi.fn().mockResolvedValue(undefined),
+      snapshotSubmissionSignals: vi.fn()
+        .mockResolvedValueOnce({
+          url: 'https://blog.example/article/',
+          successText: '',
+          errorText: '',
+          comments: [],
+        })
+        .mockResolvedValueOnce({
+          url: 'https://blog.example/article/',
+          successText: '',
+          errorText: '',
+          comments: ['A relevant comment. Brand'],
+          submittedCommentFound: true,
+          submittedLinkFound: false,
+        }),
+    };
+    const publisher = new Publisher(page, noWaitLimiter);
+
+    await expect(publisher.publish({
+      url: 'https://blog.example/article/',
+      project: {
+        ...project,
+        publishMode: 'automatic',
+        allowlistedDomains: ['blog.example'],
+      },
+      form: {
+        ...form,
+        selectors: { ...form.selectors, website: null },
+      },
+      comment: 'A relevant comment. <a href="https://games.example/">Brand</a>',
+    })).resolves.toEqual({
+      result: 'comment_published_link_removed',
+      resultUrl: 'https://blog.example/article/',
+    });
+    expect(page.submit).toHaveBeenCalledOnce();
+  });
 });
 
 describe('rate limits', () => {

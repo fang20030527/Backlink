@@ -5,6 +5,7 @@ import {
 } from '../ai/errors';
 import type { BacklinkQueueRow, ProjectConfig } from '../core/models';
 import { Publisher } from '../publish/publisher';
+import { PublishingHandoff } from '../publish/handoff';
 import { RateLimiter } from '../publish/rate-limit';
 import type {
   WorkflowStoreProvider,
@@ -52,6 +53,19 @@ export class WorkflowService {
       'skipped',
       { skipReason: 'user_skipped' },
     );
+  }
+
+  async addLibraryRecordsToQueue(
+    ids: string[],
+    projectId?: string,
+  ): Promise<number> {
+    const configured = await this.configured();
+    if (!configured) throw new Error('当前数据存储未配置');
+    const resolvedProjectId = projectId ?? configured.project.id;
+    return new PublishingHandoff(
+      configured.stores.library,
+      configured.stores.queue,
+    ).add(ids, resolvedProjectId);
   }
 
   wake(): Promise<void> {

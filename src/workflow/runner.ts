@@ -8,6 +8,10 @@ import type {
   QueueStatus,
 } from '../core/models';
 import type { PublishOutcome } from '../publish/publisher';
+import {
+  formatForAdapter,
+  renderSingleBodyLink,
+} from '../publish/link-renderer';
 import type { QueueStore } from '../storage/contracts';
 import type { AuditRecord } from './audits';
 
@@ -70,11 +74,18 @@ export class WorkflowRunner {
       if (!project) throw new Error(`Project not found: ${task.projectId}`);
       if (!analysis.form) throw new Error('Publishable candidate has no form map');
 
-      const comment = await this.dependencies.comments.generate(
+      const generatedComment = await this.dependencies.comments.generate(
         task,
         analysis,
         project,
       );
+      const comment = task.linkPlacement === 'body_link_fallback'
+        ? renderSingleBodyLink(generatedComment, {
+          format: formatForAdapter(analysis.form.adapter),
+          url: project.siteUrl,
+          anchorText: project.name,
+        })
+        : generatedComment;
       const outcome = await this.dependencies.publisher.publish({
         url: task.url,
         project,
@@ -119,7 +130,9 @@ export class WorkflowRunner {
         adapter: analysis.form.adapter,
         title: analysis.title,
         comment,
-        checks: ['语言一致', '无链接', '相关性检查通过'],
+        checks: task.linkPlacement === 'body_link_fallback'
+          ? ['语言一致', '正文仅一个链接', '相关性检查通过']
+          : ['语言一致', '无正文链接', '相关性检查通过'],
         form: analysis.form,
         createdAt: this.dependencies.clock().toISOString(),
       });
@@ -145,7 +158,10 @@ export class WorkflowRunner {
       resultUrl: outcome.resultUrl,
     });
 
-    if (outcome.result === 'unknown') {
+    if (
+      outcome.result === 'unknown'
+      || outcome.result === 'comment_published_link_removed'
+    ) {
       await this.dependencies.queue.transition(
         task.id,
         'processing',
