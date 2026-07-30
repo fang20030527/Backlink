@@ -1,5 +1,7 @@
 import type { AiProvider } from '../ai/providers';
 
+export type LinkPlacement = 'website_field' | 'body_link_fallback';
+
 export type QueueStatus =
   | 'pending'
   | 'claimed'
@@ -18,7 +20,10 @@ export type SkipReason =
   | 'no_website_field'
   | 'unsupported_form'
   | 'page_error'
-  | 'user_skipped';
+  | 'user_skipped'
+  | 'no_comments'
+  | 'comment_activity_unknown'
+  | 'comments_inactive';
 
 export type DiscoveryProvider = 'ahrefs' | 'semrush';
 
@@ -34,6 +39,9 @@ export interface BacklinkQueueRow {
   skipReason: SkipReason | '';
   claimedBy: string;
   leaseUntil: string;
+  libraryRecordId: string;
+  collectionTaskId: string;
+  linkPlacement: LinkPlacement | '';
   createdAt: string;
   updatedAt: string;
 }
@@ -56,6 +64,10 @@ export interface ProjectConfig {
   discoveryProvider: DiscoveryProvider;
   perDomainDelayMs: number;
   globalDelayMs: number;
+  collectionMaxRows: number;
+  collectionMaxPages: number;
+  allowBodyLinkFallback: boolean;
+  extraSpamDomainTokens: string[];
 }
 
 export interface PublishedLogRow {

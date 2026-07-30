@@ -22,6 +22,10 @@ function newProject(): ProjectConfig {
     discoveryProvider: 'ahrefs',
     perDomainDelayMs: 60_000,
     globalDelayMs: 10_000,
+    collectionMaxRows: 1_000,
+    collectionMaxPages: 20,
+    allowBodyLinkFallback: true,
+    extraSpamDomainTokens: [],
   };
 }
 

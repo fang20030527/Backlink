@@ -37,6 +37,10 @@ const project: ProjectConfig = {
   publishMode: 'manual',
   allowlistedDomains: [],
   discoveryProvider: 'ahrefs',
+  collectionMaxRows: 1_000,
+  collectionMaxPages: 20,
+  allowBodyLinkFallback: true,
+  extraSpamDomainTokens: [],
   perDomainDelayMs: 60_000,
   globalDelayMs: 10_000,
 };
@@ -53,6 +57,9 @@ const pendingRow: BacklinkQueueRow = {
   skipReason: '',
   claimedBy: '',
   leaseUntil: '',
+  libraryRecordId: '',
+  collectionTaskId: '',
+  linkPlacement: '',
   createdAt: '2026-07-30T00:00:00.000Z',
   updatedAt: '2026-07-30T00:00:00.000Z',
 };
@@ -145,7 +152,7 @@ describe('UI settings boundary', () => {
     await controller.dispatch('resume');
 
     expect(localDatabase.verify).toHaveBeenCalledOnce();
-    expect((await settings.getAppSettings()).running).toBe(true);
+    expect((await settings.getAppSettings()).publishingRunning).toBe(true);
     expect(wake).toHaveBeenCalledOnce();
     expect(auth.getToken).not.toHaveBeenCalled();
     expect(api.getSpreadsheet).not.toHaveBeenCalled();
@@ -179,7 +186,7 @@ describe('UI settings boundary', () => {
 
     await expect(controller.dispatch('resume'))
       .rejects.toThrow('本地数据存储不可用');
-    expect((await settings.getAppSettings()).running).toBe(false);
+    expect((await settings.getAppSettings()).publishingRunning).toBe(false);
     expect(wake).not.toHaveBeenCalled();
   });
 

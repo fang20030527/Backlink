@@ -24,6 +24,9 @@ const queueRow: BacklinkQueueRow = {
   skipReason: '',
   claimedBy: 'worker-a',
   leaseUntil: '2026-07-30T08:05:00.000Z',
+  libraryRecordId: '',
+  collectionTaskId: '',
+  linkPlacement: '',
   createdAt: '2026-07-30T08:00:00.000Z',
   updatedAt: '2026-07-30T08:02:00.000Z',
 };

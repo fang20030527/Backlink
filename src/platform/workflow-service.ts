@@ -109,7 +109,7 @@ export class WorkflowService {
 
   private async runWake(): Promise<void> {
     const app = await this.options.settings.getAppSettings();
-    if (!app.running) return;
+    if (!app.publishingRunning) return;
     const configured = await this.configured();
     if (!configured) return;
 
@@ -129,7 +129,9 @@ export class WorkflowService {
       domains: configured.stores.domains,
       audits: this.options.audits,
       state: {
-        isPaused: async () => !(await this.options.settings.getAppSettings()).running,
+        isPaused: async () => !(
+          await this.options.settings.getAppSettings()
+        ).publishingRunning,
       },
       errors: {
         record: (error, task) => this.recordWorkflowError(error, task),
@@ -220,6 +222,9 @@ export class WorkflowService {
       skipReason: '',
       claimedBy: '',
       leaseUntil: '',
+      libraryRecordId: '',
+      collectionTaskId: '',
+      linkPlacement: '',
       createdAt: record.createdAt,
       updatedAt: record.createdAt,
     };

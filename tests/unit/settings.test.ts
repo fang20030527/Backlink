@@ -29,6 +29,10 @@ const project: ProjectConfig = {
   discoveryProvider: 'ahrefs',
   perDomainDelayMs: 60_000,
   globalDelayMs: 10_000,
+  collectionMaxRows: 1_000,
+  collectionMaxPages: 20,
+  allowBodyLinkFallback: true,
+  extraSpamDomainTokens: [],
 };
 
 class MemoryStorageArea implements StorageAreaLike {
@@ -44,12 +48,26 @@ class MemoryStorageArea implements StorageAreaLike {
 }
 
 describe('project settings', () => {
+  it('migrates a legacy running workflow to two paused workflows', async () => {
+    const area = new MemoryStorageArea();
+    area.values.appSettings = {
+      ...DEFAULT_APP_SETTINGS,
+      running: true,
+    };
+    const settings = await new SettingsStore(area).getAppSettings();
+
+    expect(settings.collectionRunning).toBe(false);
+    expect(settings.publishingRunning).toBe(false);
+    expect(settings).not.toHaveProperty('running');
+  });
+
   it('defaults a new installation to local storage', async () => {
     const store = new SettingsStore(new MemoryStorageArea());
 
     await expect(store.getAppSettings()).resolves.toMatchObject({
       storageMode: 'local',
-      running: false,
+      collectionRunning: false,
+      publishingRunning: false,
     });
   });
 
@@ -76,12 +94,16 @@ describe('project settings', () => {
   it('stops a running workflow when the storage mode changes', async () => {
     const area = new MemoryStorageArea();
     const store = new SettingsStore(area);
-    await store.saveAppSettings({ running: true });
+    await store.saveAppSettings({
+      collectionRunning: true,
+      publishingRunning: true,
+    });
 
     const switched = await store.saveAppSettings({ storageMode: 'google' });
 
     expect(switched.storageMode).toBe('google');
-    expect(switched.running).toBe(false);
+    expect(switched.collectionRunning).toBe(false);
+    expect(switched.publishingRunning).toBe(false);
   });
 
   it('defines and accepts the EvoLink DeepSeek V4 preset', () => {
@@ -123,7 +145,7 @@ describe('project settings', () => {
     await store.saveAppSettings({
       spreadsheetId: 'sheet-1',
       activeProjectId: 'project-1',
-      running: true,
+      publishingRunning: true,
       aiApiKey: 'secret-key',
       maxRows: 500,
       maxPages: 8,
@@ -134,7 +156,7 @@ describe('project settings', () => {
     expect(await store.getAppSettings()).toMatchObject({
       spreadsheetId: 'sheet-1',
       activeProjectId: 'project-1',
-      running: true,
+      publishingRunning: true,
       aiApiKey: 'secret-key',
       maxRows: 500,
       maxPages: 8,

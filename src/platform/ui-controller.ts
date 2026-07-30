@@ -81,7 +81,7 @@ export class UiController {
       status === 'claimed' || status === 'processing'
     )) ?? null;
     return {
-      running: app.running,
+      running: app.publishingRunning,
       activeProjectId: activeProject?.id ?? '',
       storageModeSupported: true,
       connectionError,
@@ -120,7 +120,7 @@ export class UiController {
   }
 
   private async pause(): Promise<void> {
-    await this.options.settings.saveAppSettings({ running: false });
+    await this.options.settings.saveAppSettings({ publishingRunning: false });
   }
 
   private async resume(): Promise<void> {
@@ -134,7 +134,7 @@ export class UiController {
     }
     if (!app.activeProjectId) throw new Error('请先创建并选择项目');
     if (!app.aiApiKey) throw new Error('请先保存 AI API Key');
-    await this.options.settings.saveAppSettings({ running: true });
+    await this.options.settings.saveAppSettings({ publishingRunning: true });
     void this.options.workflow.wake();
   }
 

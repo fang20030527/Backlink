@@ -143,6 +143,9 @@ export class Collector {
       skipReason: '',
       claimedBy: '',
       leaseUntil: '',
+      libraryRecordId: '',
+      collectionTaskId: '',
+      linkPlacement: '',
       createdAt: now.toISOString(),
       updatedAt: now.toISOString(),
     };

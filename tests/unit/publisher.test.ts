@@ -35,6 +35,10 @@ const project: ProjectConfig = {
   publishMode: 'manual',
   allowlistedDomains: [],
   discoveryProvider: 'ahrefs',
+  collectionMaxRows: 1_000,
+  collectionMaxPages: 20,
+  allowBodyLinkFallback: true,
+  extraSpamDomainTokens: [],
   perDomainDelayMs: 60_000,
   globalDelayMs: 10_000,
 };

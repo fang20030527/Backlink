@@ -20,6 +20,9 @@ const task = (id: string): BacklinkQueueRow => ({
   skipReason: '',
   claimedBy: '',
   leaseUntil: '',
+  libraryRecordId: '',
+  collectionTaskId: '',
+  linkPlacement: '',
   createdAt: '2026-07-29T00:00:00.000Z',
   updatedAt: '2026-07-29T00:00:00.000Z',
 });
@@ -40,6 +43,10 @@ const project: ProjectConfig = {
   publishMode: 'manual',
   allowlistedDomains: [],
   discoveryProvider: 'ahrefs',
+  collectionMaxRows: 1_000,
+  collectionMaxPages: 20,
+  allowBodyLinkFallback: true,
+  extraSpamDomainTokens: [],
   perDomainDelayMs: 60_000,
   globalDelayMs: 10_000,
 };

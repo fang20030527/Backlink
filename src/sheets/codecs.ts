@@ -37,6 +37,9 @@ export function decodeQueueRow(cells: string[]): BacklinkQueueRow {
     skipReason: value(8) as BacklinkQueueRow['skipReason'],
     claimedBy: value(9),
     leaseUntil: value(10),
+    libraryRecordId: value(13),
+    collectionTaskId: value(14),
+    linkPlacement: value(15) as BacklinkQueueRow['linkPlacement'],
     createdAt: value(11),
     updatedAt: value(12),
   };

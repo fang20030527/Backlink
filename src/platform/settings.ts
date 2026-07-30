@@ -10,7 +10,8 @@ export interface AppSettings {
   storageMode: StorageMode;
   spreadsheetId: string;
   activeProjectId: string;
-  running: boolean;
+  collectionRunning: boolean;
+  publishingRunning: boolean;
   aiProvider: ProjectConfig['aiProvider'];
   aiModel: string;
   aiBaseUrl: string;
@@ -24,7 +25,8 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   storageMode: 'local',
   spreadsheetId: '',
   activeProjectId: '',
-  running: false,
+  collectionRunning: false,
+  publishingRunning: false,
   aiProvider: 'gemini',
   aiModel: 'gemini-2.5-flash',
   aiBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
@@ -38,7 +40,8 @@ const appSettingsSchema: z.ZodType<AppSettings> = z.object({
   storageMode: z.enum(['google', 'local']),
   spreadsheetId: z.string(),
   activeProjectId: z.string(),
-  running: z.boolean(),
+  collectionRunning: z.boolean(),
+  publishingRunning: z.boolean(),
   aiProvider: z.enum([
     'gemini',
     'openai-compatible',
@@ -57,7 +60,7 @@ export interface StorageAreaLike {
   set(items: Record<string, unknown>): Promise<void>;
 }
 
-export const projectConfigSchema: z.ZodType<ProjectConfig> = z.object({
+export const projectConfigSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   siteUrl: z.string().url(),
@@ -79,6 +82,10 @@ export const projectConfigSchema: z.ZodType<ProjectConfig> = z.object({
   discoveryProvider: z.enum(['ahrefs', 'semrush']),
   perDomainDelayMs: z.number().int().nonnegative(),
   globalDelayMs: z.number().int().nonnegative(),
+  collectionMaxRows: z.number().int().positive().default(1_000),
+  collectionMaxPages: z.number().int().positive().default(20),
+  allowBodyLinkFallback: z.boolean().default(true),
+  extraSpamDomainTokens: z.array(z.string().min(1)).default([]),
 });
 
 export class SettingsStore {
@@ -121,11 +128,15 @@ export class SettingsStore {
         )
         ? 'google'
         : 'local';
-    return appSettingsSchema.parse({
+    const migrated = {
       ...DEFAULT_APP_SETTINGS,
       ...record,
       storageMode,
-    });
+      collectionRunning: record.collectionRunning === true,
+      publishingRunning: record.publishingRunning === true,
+    };
+    delete (migrated as Record<string, unknown>).running;
+    return appSettingsSchema.parse(migrated);
   }
 
   async saveAppSettings(patch: Partial<AppSettings>): Promise<AppSettings> {
@@ -135,7 +146,12 @@ export class SettingsStore {
     const next = appSettingsSchema.parse({
       ...current,
       ...patch,
-      running: changesStorageMode ? false : (patch.running ?? current.running),
+      collectionRunning: changesStorageMode
+        ? false
+        : (patch.collectionRunning ?? current.collectionRunning),
+      publishingRunning: changesStorageMode
+        ? false
+        : (patch.publishingRunning ?? current.publishingRunning),
       aiApiKey: patch.aiApiKey?.trim() ? patch.aiApiKey : current.aiApiKey,
     });
     await this.area.set({ [APP_SETTINGS_KEY]: next });
