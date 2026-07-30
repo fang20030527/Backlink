@@ -1,10 +1,24 @@
 import { defineConfig } from 'wxt';
-import { requireGoogleOAuthClientId } from './src/platform/oauth-build';
+import { existsSync } from 'node:fs';
+import {
+  oauthBuildOutputDirectory,
+  requireGoogleOAuthClientId,
+  requireGoogleWebOAuthClientId,
+} from './src/platform/oauth-build';
+
+if (existsSync('.env.local')) process.loadEnvFile('.env.local');
 
 const googleOAuthClientId = requireGoogleOAuthClientId(process.env);
+const googleWebOAuthClientId = requireGoogleWebOAuthClientId(process.env);
 
 export default defineConfig({
   modules: ['@wxt-dev/module-react'],
+  outDir: oauthBuildOutputDirectory(process.env),
+  vite: () => ({
+    define: {
+      __GOOGLE_WEB_OAUTH_CLIENT_ID__: JSON.stringify(googleWebOAuthClientId),
+    },
+  }),
   hooks: {
     'build:manifestGenerated': (_wxt, manifest) => {
       const runtimeOnly = new Set(['http://*/*', 'https://*/*']);

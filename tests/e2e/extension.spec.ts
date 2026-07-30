@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 const root = process.cwd();
-const extensionPath = path.join(root, '.output/chrome-mv3');
+const extensionPath = path.join(root, '.output-test/chrome-mv3');
 
 async function launchExtension(): Promise<{
   context: BrowserContext;
@@ -93,6 +93,141 @@ test('loads the real Side Panel and captures provider fetch and XHR JSON', async
       () => (window as typeof window & { __capturedBatches: unknown[] })
         .__capturedBatches.length,
     )).toBe(2);
+  } finally {
+    await context.close();
+  }
+});
+
+test('runs local mode without a Google request', async () => {
+  const { context, extensionId } = await launchExtension();
+  let googleRequests = 0;
+  context.on('request', (request) => {
+    if (request.url().startsWith('https://sheets.googleapis.com/')) {
+      googleRequests += 1;
+    }
+  });
+  try {
+    const worker = context.serviceWorkers()[0]!;
+    await worker.evaluate(async () => {
+      await chrome.storage.local.set({
+        projects: [{
+          id: 'project-local',
+          name: 'Local project',
+          siteUrl: 'https://project.example/',
+          siteDescription: 'Test project',
+          keywords: ['testing'],
+          language: 'en',
+          authorName: 'Alex',
+          authorEmail: 'alex@example.com',
+          commentStyle: 'Helpful',
+          aiProvider: 'gemini',
+          model: 'gemini-test',
+          apiBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+          publishMode: 'manual',
+          allowlistedDomains: [],
+          discoveryProvider: 'ahrefs',
+          perDomainDelayMs: 60_000,
+          globalDelayMs: 10_000,
+        }],
+        appSettings: {
+          storageMode: 'local',
+          spreadsheetId: '',
+          activeProjectId: 'project-local',
+          running: false,
+          aiProvider: 'gemini',
+          aiModel: 'gemini-test',
+          aiBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+          aiApiKey: 'e2e-local-key',
+          maxRows: 1_000,
+          maxPages: 20,
+          googleConnected: false,
+        },
+      });
+    });
+
+    const panel = await context.newPage();
+    await panel.goto(`chrome-extension://${extensionId}/sidepanel.html`);
+    const result = await panel.evaluate(async () => chrome.runtime.sendMessage({
+      type: 'UI_ACTION',
+      action: 'resume',
+    })) as { ok: boolean; error?: string };
+
+    expect(result).toEqual({ ok: true });
+    await expect(panel.getByText('请先连接 Google')).toHaveCount(0);
+    await panel.getByRole('button', { name: '设置' }).click();
+    await expect(panel.getByText('本地模式不会连接 Google API'))
+      .toBeVisible();
+    const downloadPromise = panel.waitForEvent('download');
+    await panel.getByRole('button', { name: '导出 Excel' }).click();
+    const download = await downloadPromise;
+    expect(download.suggestedFilename()).toMatch(
+      /^博客评论外链数据-\d{4}-\d{2}-\d{2}-\d{4}\.xlsx$/,
+    );
+    const downloadPath = await download.path();
+    expect(downloadPath).not.toBeNull();
+    expect((await readFile(downloadPath!)).byteLength).toBeGreaterThan(1_000);
+    expect(googleRequests).toBe(0);
+  } finally {
+    await context.close();
+  }
+});
+
+test('keeps the Side Panel actionable when Google authorization expires', async () => {
+  const { context, extensionId } = await launchExtension();
+  try {
+    const worker = context.serviceWorkers()[0]!;
+    await worker.evaluate(async () => {
+      Object.defineProperty(chrome.identity, 'getAuthToken', {
+        configurable: true,
+        value: async () => {
+          throw new Error('Invalid credentials (credentials rejected by server)');
+        },
+      });
+      await chrome.storage.local.set({
+        projects: [{
+          id: 'project-expired-auth',
+          name: 'Expired auth project',
+          siteUrl: 'https://project.example/',
+          siteDescription: 'Test project',
+          keywords: ['testing'],
+          language: 'en',
+          authorName: 'Alex',
+          authorEmail: 'alex@example.com',
+          commentStyle: 'Helpful',
+          aiProvider: 'gemini',
+          model: 'gemini-test',
+          apiBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+          publishMode: 'manual',
+          allowlistedDomains: [],
+          discoveryProvider: 'ahrefs',
+          perDomainDelayMs: 60_000,
+          globalDelayMs: 10_000,
+        }],
+        appSettings: {
+          spreadsheetId: 'sheet-expired-auth',
+          activeProjectId: 'project-expired-auth',
+          running: false,
+          aiProvider: 'gemini',
+          aiModel: 'gemini-test',
+          aiBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+          aiApiKey: '',
+          maxRows: 1_000,
+          maxPages: 20,
+          googleConnected: true,
+        },
+      });
+    });
+
+    const panel = await context.newPage();
+    await panel.goto(`chrome-extension://${extensionId}/sidepanel.html`);
+
+    await expect(panel.getByRole('alert')).toContainText(
+      '当前浏览器需要 Web 授权',
+    );
+    await expect(panel.getByRole('navigation', { name: '主导航' }))
+      .toBeVisible();
+    await expect(panel.getByRole('button', { name: '前往设置' }))
+      .toBeVisible();
   } finally {
     await context.close();
   }

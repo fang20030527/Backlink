@@ -5,6 +5,11 @@ import type {
   QueueStatus,
 } from '../core/models';
 import { assertTransition } from '../workflow/transitions';
+import type {
+  DiscoveredDomainStore,
+  PublishedLogStore,
+  QueueStore,
+} from '../storage/contracts';
 import {
   decodeDiscoveredDomain,
   decodeQueueRow,
@@ -37,7 +42,7 @@ interface IndexedQueueRow {
   value: BacklinkQueueRow;
 }
 
-export class QueueRepository {
+export class QueueRepository implements QueueStore {
   constructor(
     private readonly api: SheetsApi,
     private readonly spreadsheetId: string,
@@ -138,7 +143,7 @@ export class QueueRepository {
   }
 }
 
-export class PublishedLogRepository {
+export class PublishedLogRepository implements PublishedLogStore {
   constructor(
     private readonly api: SheetsApi,
     private readonly spreadsheetId: string,
@@ -153,7 +158,7 @@ export class PublishedLogRepository {
   }
 }
 
-export class DiscoveredDomainRepository {
+export class DiscoveredDomainRepository implements DiscoveredDomainStore {
   constructor(
     private readonly api: SheetsApi,
     private readonly spreadsheetId: string,

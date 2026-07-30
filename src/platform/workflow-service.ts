@@ -8,12 +8,10 @@ import type { BacklinkQueueRow, ProjectConfig } from '../core/models';
 import { Collector } from '../discovery/collector';
 import { Publisher } from '../publish/publisher';
 import { RateLimiter } from '../publish/rate-limit';
-import {
-  DiscoveredDomainRepository,
-  PublishedLogRepository,
-  QueueRepository,
-} from '../sheets/repositories';
-import type { GoogleSheetsApi } from '../sheets/client';
+import type {
+  WorkflowStoreProvider,
+  WorkflowStores,
+} from '../storage/contracts';
 import { WorkflowRunner } from '../workflow/runner';
 import { CommentGenerator } from '../workflow/comment-generator';
 import type { AuditRecord, AuditStore } from '../workflow/audits';
@@ -25,7 +23,7 @@ import type { ChromeRateLimitStore } from './chrome-storage';
 
 interface WorkflowServiceOptions {
   instanceId: string;
-  api: GoogleSheetsApi;
+  stores: WorkflowStoreProvider;
   settings: SettingsStore;
   audits: AuditStore;
   candidate: CandidateTabGateway;
@@ -35,12 +33,11 @@ interface WorkflowServiceOptions {
 }
 
 interface ConfiguredContext {
-  spreadsheetId: string;
+  storageKey: string;
   project: ProjectConfig;
   maxRows: number;
   maxPages: number;
-  queue: QueueRepository;
-  domains: DiscoveredDomainRepository;
+  stores: WorkflowStores;
 }
 
 export class WorkflowService {
@@ -51,7 +48,18 @@ export class WorkflowService {
 
   async queueRows(): Promise<BacklinkQueueRow[]> {
     const configured = await this.configured();
-    return configured ? configured.queue.list() : [];
+    return configured ? configured.stores.queue.list() : [];
+  }
+
+  async skipFilled(id: string): Promise<void> {
+    const configured = await this.configured();
+    if (!configured) throw new Error('当前数据存储未配置');
+    await configured.stores.queue.transition(
+      id,
+      'filled',
+      'skipped',
+      { skipReason: 'user_skipped' },
+    );
   }
 
   async acceptCapture(
@@ -107,7 +115,7 @@ export class WorkflowService {
 
     const runner = new WorkflowRunner({
       instanceId: this.options.instanceId,
-      queue: configured.queue,
+      queue: configured.stores.queue,
       projects: { get: (id) => this.options.settings.getProject(id) },
       candidate: this.options.candidate,
       comments: this.commentGenerator(),
@@ -117,11 +125,8 @@ export class WorkflowService {
           new RateLimiter(this.options.rateLimitStore),
         ).publish(input),
       },
-      logs: new PublishedLogRepository(
-        this.options.api,
-        configured.spreadsheetId,
-      ),
-      domains: configured.domains,
+      logs: configured.stores.logs,
+      domains: configured.stores.domains,
       audits: this.options.audits,
       state: {
         isPaused: async () => !(await this.options.settings.getAppSettings()).running,
@@ -156,22 +161,22 @@ export class WorkflowService {
 
   private async configured(): Promise<ConfiguredContext | null> {
     const app = await this.options.settings.getAppSettings();
-    if (!app.spreadsheetId || !app.activeProjectId) return null;
+    if (!app.activeProjectId) return null;
     const project = await this.options.settings.getProject(app.activeProjectId);
     if (!project) return null;
+    const resolved = await this.options.stores.forSettings(app);
     return {
-      spreadsheetId: app.spreadsheetId,
+      storageKey: resolved.key,
       project,
       maxRows: app.maxRows,
       maxPages: app.maxPages,
-      queue: new QueueRepository(this.options.api, app.spreadsheetId),
-      domains: new DiscoveredDomainRepository(this.options.api, app.spreadsheetId),
+      stores: resolved.stores,
     };
   }
 
   private collector(context: ConfiguredContext): Collector {
     const key = [
-      context.spreadsheetId,
+      context.storageKey,
       context.project.id,
       context.maxRows,
       context.maxPages,
@@ -181,8 +186,8 @@ export class WorkflowService {
 
     // Settings are already loaded by configured(); defaults make this sync-safe.
     const collector = new Collector({
-      queue: context.queue,
-      domains: context.domains,
+      queue: context.stores.queue,
+      domains: context.stores.domains,
       providerTab: this.options.providerTab,
       projectId: context.project.id,
       provider: context.project.discoveryProvider,

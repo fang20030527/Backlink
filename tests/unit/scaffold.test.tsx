@@ -6,11 +6,14 @@ import type { UiApi, UiSnapshot } from '../../src/ui/api';
 const emptySnapshot: UiSnapshot = {
   running: false,
   activeProjectId: '',
+  storageModeSupported: true,
   metrics: { pending: 0, skipped: 0, published: 0 },
   currentTask: null,
+  localData: { queue: 0, published: 0, domains: 0 },
   audits: [],
   projects: [],
   settings: {
+    storageMode: 'local',
     googleConnected: false,
     spreadsheetId: '',
     aiProvider: 'gemini',

@@ -6,12 +6,14 @@ import type { UiApi, UiSnapshot } from '../../src/ui/api';
 const snapshot: UiSnapshot = {
   running: true,
   activeProjectId: 'project-1',
+  storageModeSupported: true,
   metrics: { pending: 1284, skipped: 367, published: 92 },
   currentTask: {
     id: 'queue-1',
     phase: '分析评论表单',
     url: 'https://blog.example/article/',
   },
+  localData: { queue: 12, published: 4, domains: 3 },
   audits: [{
     id: 'queue-2',
     domain: 'notes.example',
@@ -41,6 +43,7 @@ const snapshot: UiSnapshot = {
     globalDelayMs: 10_000,
   }],
   settings: {
+    storageMode: 'google',
     googleConnected: false,
     spreadsheetId: '',
     aiProvider: 'gemini',
@@ -66,11 +69,133 @@ function fakeApi(): UiApi {
     selectProject: vi.fn().mockResolvedValue(undefined),
     saveSettings: vi.fn().mockResolvedValue(undefined),
     connectGoogle: vi.fn().mockResolvedValue(undefined),
+    exportLocalExcel: vi.fn().mockResolvedValue(undefined),
     exportDiagnostics: vi.fn().mockResolvedValue(undefined),
   };
 }
 
 describe('Side Panel workflow', () => {
+  it('keeps settings usable when a previous background returns a legacy snapshot', async () => {
+    const api = fakeApi();
+    const {
+      localData: _localData,
+      storageModeSupported: _storageModeSupported,
+      settings: currentSettings,
+      ...legacyRoot
+    } = snapshot;
+    const {
+      storageMode: _storageMode,
+      ...legacySettings
+    } = currentSettings;
+    api.getSnapshot = vi.fn().mockResolvedValue({
+      ...legacyRoot,
+      settings: legacySettings,
+    } as unknown as UiSnapshot);
+    render(<App api={api} />);
+    await screen.findByText('1,284');
+
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+
+    expect(screen.getByRole('heading', { name: '系统设置' })).toBeVisible();
+    expect(screen.getByLabelText('数据存储')).toHaveValue('google');
+    expect(screen.getByLabelText('数据存储')).toBeDisabled();
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      '当前扩展后台版本不支持本地存储',
+    );
+  });
+
+  it('reauthorizes Google directly from a failed initial snapshot', async () => {
+    const api = fakeApi();
+    api.getSnapshot = vi.fn()
+      .mockRejectedValueOnce(
+        new Error('当前浏览器需要 Web 授权，请点击“连接 Google”重新授权'),
+      )
+      .mockResolvedValueOnce(snapshot);
+    render(<App api={api} />);
+
+    expect(await screen.findByRole('heading', { name: '连接尚未就绪' }))
+      .toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '连接 Google' }));
+
+    await waitFor(() => expect(api.connectGoogle).toHaveBeenCalledOnce());
+    expect(await screen.findByText('1,284')).toBeVisible();
+    expect(api.getSnapshot).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports when retry still cannot read the snapshot', async () => {
+    const api = fakeApi();
+    api.getSnapshot = vi.fn().mockRejectedValue(
+      new Error('当前浏览器需要 Web 授权，请点击“连接 Google”重新授权'),
+    );
+    render(<App api={api} />);
+    await screen.findByRole('heading', { name: '连接尚未就绪' });
+
+    fireEvent.click(screen.getByRole('button', { name: '重试' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '仍无法读取扩展状态，请重新连接 Google',
+    );
+    expect(screen.getByRole('button', { name: '重试' })).toBeEnabled();
+  });
+
+  it('keeps navigation available when the Google queue is unavailable', async () => {
+    const api = fakeApi();
+    api.getSnapshot = vi.fn().mockResolvedValue({
+      ...snapshot,
+      connectionError:
+        '当前浏览器需要 Web 授权，请点击“连接 Google”重新授权',
+    });
+    render(<App api={api} />);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '当前浏览器需要 Web 授权',
+    );
+    expect(screen.getByRole('navigation', { name: '主导航' })).toBeVisible();
+
+    fireEvent.click(screen.getByRole('button', { name: '前往设置' }));
+    expect(screen.getByRole('heading', { name: '系统设置' })).toBeVisible();
+  });
+
+  it('retries a rate-limited snapshot without asking for reauthorization', async () => {
+    const api = fakeApi();
+    api.getSnapshot = vi.fn()
+      .mockResolvedValueOnce({
+        ...snapshot,
+        connectionError:
+          'Google Sheets 请求过于频繁，请等待约 1 分钟后重试',
+      })
+      .mockResolvedValueOnce(snapshot);
+    render(<App api={api} />);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Google Sheets 请求暂时受限',
+    );
+    fireEvent.click(screen.getByRole('button', { name: '重试' }));
+
+    await waitFor(() => expect(api.getSnapshot).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText('Google Sheets 请求暂时受限'))
+      .not.toBeInTheDocument();
+    expect(api.connectGoogle).not.toHaveBeenCalled();
+  });
+
+  it('refreshes the side-panel snapshot after saving a project', async () => {
+    const api = fakeApi();
+    api.getSnapshot = vi.fn()
+      .mockResolvedValueOnce(snapshot)
+      .mockResolvedValueOnce({
+        ...snapshot,
+        projects: [{ ...snapshot.projects[0], name: 'Updated Games' }],
+      });
+    render(<App api={api} />);
+    await screen.findByText('1,284');
+    fireEvent.click(screen.getByRole('button', { name: '项目' }));
+    fireEvent.click(screen.getByRole('button', { name: '保存项目' }));
+
+    await waitFor(() => expect(api.getSnapshot).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getByRole('button', { name: '运行' }));
+    expect(screen.getByText('Updated Games')).toBeVisible();
+  });
+
   it('shows queue metrics and pauses a running workflow', async () => {
     const api = fakeApi();
     render(<App api={api} />);
@@ -111,6 +236,77 @@ describe('Side Panel workflow', () => {
     await waitFor(() => expect(api.saveSettings).toHaveBeenCalledWith(
       expect.objectContaining({ aiApiKey: 'local-secret' }),
     ));
+  });
+
+  it('shows local storage controls without Google connection fields', async () => {
+    const api = fakeApi();
+    api.getSnapshot = vi.fn().mockResolvedValue({
+      ...snapshot,
+      settings: {
+        ...snapshot.settings,
+        storageMode: 'local',
+        googleConnected: false,
+        spreadsheetId: '',
+      },
+    });
+    render(<App api={api} />);
+    await screen.findByText('1,284');
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+
+    expect(screen.getByLabelText('数据存储')).toHaveValue('local');
+    expect(screen.getByText('本地模式不会连接 Google API')).toBeVisible();
+    expect(screen.getByText('外链任务 12 条')).toBeVisible();
+    expect(screen.getByText('发布记录 4 条')).toBeVisible();
+    expect(screen.getByText('发现域名 3 条')).toBeVisible();
+    expect(screen.queryByLabelText('Spreadsheet ID'))
+      .not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '连接 Google' }))
+      .not.toBeInTheDocument();
+  });
+
+  it('reports local Excel export progress and success', async () => {
+    const api = fakeApi();
+    let finish!: () => void;
+    api.getSnapshot = vi.fn().mockResolvedValue({
+      ...snapshot,
+      settings: { ...snapshot.settings, storageMode: 'local' },
+    });
+    api.exportLocalExcel = vi.fn(() => new Promise<void>((resolve) => {
+      finish = resolve;
+    }));
+    render(<App api={api} />);
+    await screen.findByText('1,284');
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+
+    fireEvent.click(screen.getByRole('button', { name: '导出 Excel' }));
+    expect(screen.getByRole('button', { name: '导出中…' })).toBeDisabled();
+    finish();
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Excel 已导出',
+    );
+  });
+
+  it('clears an obsolete Google save error after switching to local mode', async () => {
+    const api = fakeApi();
+    api.saveSettings = vi.fn().mockRejectedValue(
+      new Error('当前浏览器需要 Web 授权，请点击“连接 Google”重新授权'),
+    );
+    render(<App api={api} />);
+    await screen.findByText('1,284');
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+    fireEvent.click(screen.getByRole('button', { name: '保存设置' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '当前浏览器需要 Web 授权',
+    );
+
+    fireEvent.change(screen.getByLabelText('数据存储'), {
+      target: { value: 'local' },
+    });
+
+    expect(screen.queryByText(/当前浏览器需要 Web 授权/))
+      .not.toBeInTheDocument();
+    expect(screen.getByText('本地模式不会连接 Google API')).toBeVisible();
   });
 
   it('shows save progress, blocks duplicates, and reports success', async () => {

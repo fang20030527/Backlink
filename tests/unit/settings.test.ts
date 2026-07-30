@@ -44,6 +44,46 @@ class MemoryStorageArea implements StorageAreaLike {
 }
 
 describe('project settings', () => {
+  it('defaults a new installation to local storage', async () => {
+    const store = new SettingsStore(new MemoryStorageArea());
+
+    await expect(store.getAppSettings()).resolves.toMatchObject({
+      storageMode: 'local',
+      running: false,
+    });
+  });
+
+  it.each([
+    [{ spreadsheetId: 'sheet-1', googleConnected: false }, 'google'],
+    [{ spreadsheetId: '', googleConnected: true }, 'google'],
+    [{ spreadsheetId: '', googleConnected: false }, 'local'],
+  ] as const)(
+    'migrates legacy settings %j to %s mode',
+    async (legacy, expectedMode) => {
+      const area = new MemoryStorageArea();
+      const legacySettings: Record<string, unknown> = {
+        ...DEFAULT_APP_SETTINGS,
+        ...legacy,
+      };
+      delete legacySettings.storageMode;
+      area.values.appSettings = legacySettings;
+      const store = new SettingsStore(area);
+
+      expect((await store.getAppSettings()).storageMode).toBe(expectedMode);
+    },
+  );
+
+  it('stops a running workflow when the storage mode changes', async () => {
+    const area = new MemoryStorageArea();
+    const store = new SettingsStore(area);
+    await store.saveAppSettings({ running: true });
+
+    const switched = await store.saveAppSettings({ storageMode: 'google' });
+
+    expect(switched.storageMode).toBe('google');
+    expect(switched.running).toBe(false);
+  });
+
   it('defines and accepts the EvoLink DeepSeek V4 preset', () => {
     expect(EVOLINK_DEEPSEEK_V4_PRESET).toEqual({
       provider: 'evolink-deepseek-v4',

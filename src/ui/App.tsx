@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { createRuntimeUiApi, type UiApi, type UiSnapshot } from './api';
 import { AuditPage } from './pages/AuditPage';
+import { ConnectionRecovery } from './components/ConnectionRecovery';
 import { ProjectsPage } from './pages/ProjectsPage';
 import { RunPage } from './pages/RunPage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -14,30 +15,55 @@ const tabs: Array<{ id: TabId; label: string; mark: string }> = [
   { id: 'settings', label: '设置', mark: '04' },
 ];
 
+function normalizeSnapshot(snapshot: UiSnapshot): UiSnapshot {
+  const storageModeSupported = snapshot.storageModeSupported
+    ?? snapshot.settings.storageMode !== undefined;
+  const storageMode = storageModeSupported
+    ? (snapshot.settings.storageMode ?? 'local')
+    : 'google';
+  return {
+    ...snapshot,
+    storageModeSupported,
+    localData: snapshot.localData ?? {
+      queue: 0,
+      published: 0,
+      domains: 0,
+    },
+    settings: {
+      ...snapshot.settings,
+      storageMode,
+    },
+  };
+}
+
 export function App({ api = createRuntimeUiApi() }: { api?: UiApi }) {
   const [active, setActive] = useState<TabId>('run');
   const [snapshot, setSnapshot] = useState<UiSnapshot | null>(null);
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    let activeRequest = true;
-    void api.getSnapshot()
-      .then((value) => activeRequest && setSnapshot(value))
-      .catch((reason: unknown) => {
-        if (activeRequest) {
-          setError(reason instanceof Error ? reason.message : '无法读取扩展状态');
-        }
-      });
-    return () => { activeRequest = false; };
+  const refreshSnapshot = useCallback(async () => {
+    try {
+      const value = await api.getSnapshot();
+      setSnapshot(normalizeSnapshot(value));
+      setError('');
+      return true;
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : '无法读取扩展状态');
+      return false;
+    }
   }, [api]);
+
+  useEffect(() => {
+    void refreshSnapshot();
+  }, [refreshSnapshot]);
 
   if (error) {
     return (
-      <main className="panel-shell error-state">
-        <span className="empty-mark">!</span>
-        <h1>连接尚未就绪</h1>
-        <p>{error}</p>
-      </main>
+      <ConnectionRecovery
+        error={error}
+        connectGoogle={() => api.connectGoogle()}
+        reload={refreshSnapshot}
+      />
     );
   }
   if (!snapshot) {
@@ -48,6 +74,11 @@ export function App({ api = createRuntimeUiApi() }: { api?: UiApi }) {
     );
   }
 
+  const localStorageError = snapshot.settings.storageMode === 'local';
+  const googleRateLimited = !localStorageError && (
+    snapshot.connectionError?.includes('Google Sheets 请求过于频繁')
+    ?? false
+  );
   const page = {
     run: (
       <RunPage
@@ -57,13 +88,53 @@ export function App({ api = createRuntimeUiApi() }: { api?: UiApi }) {
       />
     ),
     audit: <AuditPage api={api} snapshot={snapshot} />,
-    projects: <ProjectsPage api={api} snapshot={snapshot} />,
-    settings: <SettingsPage api={api} snapshot={snapshot} />,
+    projects: (
+      <ProjectsPage
+        api={api}
+        snapshot={snapshot}
+        onChanged={async () => { await refreshSnapshot(); }}
+      />
+    ),
+    settings: (
+      <SettingsPage
+        api={api}
+        snapshot={snapshot}
+        onChanged={async () => { await refreshSnapshot(); }}
+      />
+    ),
   }[active];
 
   return (
     <main className="panel-shell">
-      <div className="panel-content">{page}</div>
+      <div className="panel-content">
+        {snapshot.connectionError && (
+          <aside className="connection-warning" role="alert">
+            <div>
+              <strong>
+                {localStorageError
+                  ? '本地数据存储暂时不可用'
+                  : googleRateLimited
+                  ? 'Google Sheets 请求暂时受限'
+                  : 'Google Sheets 需要重新连接'}
+              </strong>
+              <p>{snapshot.connectionError}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                if (googleRateLimited) {
+                  void refreshSnapshot();
+                } else {
+                  setActive('settings');
+                }
+              }}
+            >
+              {googleRateLimited ? '重试' : '前往设置'}
+            </button>
+          </aside>
+        )}
+        {page}
+      </div>
       <nav className="bottom-nav" aria-label="主导航">
         {tabs.map((tab) => {
           const auditCount = tab.id === 'audit' && snapshot.audits.length > 0

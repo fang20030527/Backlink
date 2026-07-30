@@ -29,7 +29,12 @@ function joinUrl(baseUrl: string, path: string): string {
 }
 
 export class AiClient {
-  constructor(private readonly fetcher: typeof fetch = fetch) {}
+  constructor(
+    private readonly fetcher: typeof fetch = (
+      input,
+      init,
+    ) => globalThis.fetch(input, init),
+  ) {}
 
   async generate(request: GenerateRequest): Promise<string> {
     const response = request.provider === 'gemini'

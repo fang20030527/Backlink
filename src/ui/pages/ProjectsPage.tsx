@@ -28,7 +28,12 @@ function newProject(): ProjectConfig {
 export function ProjectsPage({
   api,
   snapshot,
-}: { api: UiApi; snapshot: UiSnapshot }) {
+  onChanged,
+}: {
+  api: UiApi;
+  snapshot: UiSnapshot;
+  onChanged(): Promise<void>;
+}) {
   const draft = useMemo(newProject, []);
   const [creating, setCreating] = useState(snapshot.projects.length === 0);
   const selected = snapshot.projects.find(({ id }) => id === snapshot.activeProjectId)
@@ -57,7 +62,8 @@ export function ProjectsPage({
         <label className="project-picker">当前项目
           <select
             value={selected?.id}
-            onChange={(event) => void api.selectProject(event.target.value)}
+            onChange={(event) => void api.selectProject(event.target.value)
+              .then(onChanged)}
           >
             {snapshot.projects.map((item) => (
               <option key={item.id} value={item.id}>{item.name}</option>
@@ -70,6 +76,7 @@ export function ProjectsPage({
         onSave={async (value) => {
           await api.saveProject(value);
           setCreating(false);
+          await onChanged();
         }}
       />
     </section>

@@ -1,4 +1,7 @@
 import type { ProjectConfig } from '../core/models';
+import { LocalDatabase } from '../local/database';
+import { GoogleAuth } from '../platform/chrome';
+import type { StorageMode } from '../platform/settings';
 
 export interface AuditItem {
   id: string;
@@ -13,11 +16,15 @@ export interface AuditItem {
 export interface UiSnapshot {
   running: boolean;
   activeProjectId: string;
+  storageModeSupported: boolean;
+  connectionError?: string;
   metrics: { pending: number; skipped: number; published: number };
   currentTask: { id: string; phase: string; url: string } | null;
+  localData: { queue: number; published: number; domains: number };
   audits: AuditItem[];
   projects: ProjectConfig[];
   settings: {
+    storageMode: StorageMode;
     googleConnected: boolean;
     spreadsheetId: string;
     aiProvider: ProjectConfig['aiProvider'];
@@ -42,7 +49,13 @@ export interface UiApi {
   selectProject(id: string): Promise<void>;
   saveSettings(settings: UiSnapshot['settings']): Promise<void>;
   connectGoogle(): Promise<void>;
+  exportLocalExcel(): Promise<void>;
   exportDiagnostics(): Promise<void>;
+}
+
+interface RuntimeUiApiOptions {
+  localDatabase?: LocalDatabase;
+  downloadLocalExcel?: (database: LocalDatabase) => Promise<void>;
 }
 
 async function send<T>(action: string, payload?: unknown): Promise<T> {
@@ -69,7 +82,14 @@ function originPattern(value: string): string {
   return `${url.protocol}//${url.host}/*`;
 }
 
-export function createRuntimeUiApi(): UiApi {
+export function createRuntimeUiApi(
+  options: RuntimeUiApiOptions = {},
+): UiApi {
+  const exportLocalExcel = options.downloadLocalExcel
+    ?? (async (database: LocalDatabase) => {
+      const { downloadLocalExcel } = await import('../local/excel-export');
+      await downloadLocalExcel(database);
+    });
   return {
     getSnapshot: () => send('getSnapshot'),
     pause: () => send('pause'),
@@ -93,7 +113,13 @@ export function createRuntimeUiApi(): UiApi {
       await requireOrigins([originPattern(settings.aiBaseUrl)]);
       await send('saveSettings', settings);
     },
-    connectGoogle: () => send('connectGoogle'),
+    connectGoogle: async () => {
+      await new GoogleAuth().getToken(true);
+      await send('connectGoogle');
+    },
+    exportLocalExcel: () => exportLocalExcel(
+      options.localDatabase ?? new LocalDatabase(),
+    ),
     exportDiagnostics: async () => {
       const contents = await send<string>('exportDiagnostics');
       const url = URL.createObjectURL(new Blob([contents], {

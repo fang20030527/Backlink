@@ -8,21 +8,12 @@ import type {
   QueueStatus,
 } from '../core/models';
 import type { PublishOutcome } from '../publish/publisher';
+import type { QueueStore } from '../storage/contracts';
 import type { AuditRecord } from './audits';
-
-interface WorkflowQueue {
-  claimNext(instanceId: string, now: Date): Promise<BacklinkQueueRow | null>;
-  transition(
-    id: string,
-    from: QueueStatus,
-    to: QueueStatus,
-    patch: Partial<BacklinkQueueRow>,
-  ): Promise<unknown>;
-}
 
 interface WorkflowDependencies {
   instanceId: string;
-  queue: WorkflowQueue;
+  queue: Pick<QueueStore, 'claimNext' | 'transition'>;
   projects: { get(id: string): Promise<ProjectConfig | undefined> };
   candidate: { analyze(url: string): Promise<CandidateAnalysis> };
   comments: {

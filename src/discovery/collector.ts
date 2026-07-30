@@ -5,23 +5,19 @@ import type {
   DiscoveredDomainRow,
   DiscoveryProvider,
 } from '../core/models';
+import type {
+  DiscoveredDomainStore,
+  QueueStore,
+} from '../storage/contracts';
 import type { ProviderTabDriver } from './provider-tab';
 
 export type { ProviderTabDriver } from './provider-tab';
 
-export interface QueueSink {
-  upsert(rows: BacklinkQueueRow[]): Promise<void>;
-}
-
-export interface DiscoveredDomainQueue {
-  claimNext(instanceId: string, now: Date): Promise<DiscoveredDomainRow | null>;
-  complete(
-    id: string,
-    status: 'processed' | 'skipped',
-    skipReason?: string,
-    now?: Date,
-  ): Promise<unknown>;
-}
+export type QueueSink = Pick<QueueStore, 'upsert'>;
+export type DiscoveredDomainQueue = Pick<
+  DiscoveredDomainStore,
+  'claimNext' | 'complete'
+>;
 
 interface CollectorOptions {
   queue: QueueSink;

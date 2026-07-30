@@ -1,4 +1,5 @@
 import { capturedBacklinkSchema } from '../src/capture/contracts';
+import { LocalDatabase } from '../src/local/database';
 import { GoogleAuth } from '../src/platform/chrome';
 import {
   ChromeDiagnosticStorage,
@@ -10,6 +11,9 @@ import { ChromeProviderTab } from '../src/platform/provider-tab';
 import { SettingsStore } from '../src/platform/settings';
 import { UiController } from '../src/platform/ui-controller';
 import { WorkflowService } from '../src/platform/workflow-service';
+import {
+  RuntimeWorkflowStoreProvider,
+} from '../src/platform/workflow-store-provider';
 import { GoogleSheetsApi, GoogleSheetsClient } from '../src/sheets/client';
 import { AuditStore } from '../src/workflow/audits';
 
@@ -30,11 +34,13 @@ async function createRuntime() {
   const audits = new AuditStore(chrome.storage.local);
   const auth = new GoogleAuth();
   const api = new GoogleSheetsApi(new GoogleSheetsClient(auth));
+  const localDatabase = new LocalDatabase();
+  const stores = new RuntimeWorkflowStoreProvider(api, localDatabase);
   const candidate = new CandidateTabGateway();
   const diagnostics = new DiagnosticLog(new ChromeDiagnosticStorage());
   const workflow = new WorkflowService({
     instanceId: await installationInstanceId(),
-    api,
+    stores,
     settings,
     audits,
     candidate,
@@ -53,6 +59,7 @@ async function createRuntime() {
       candidate,
       workflow,
       diagnostics,
+      localDatabase,
     }),
   };
 }

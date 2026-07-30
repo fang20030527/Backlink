@@ -9,10 +9,16 @@ import { useAsyncAction } from '../hooks/useAsyncAction';
 export function SettingsPage({
   api,
   snapshot,
-}: { api: UiApi; snapshot: UiSnapshot }) {
+  onChanged,
+}: {
+  api: UiApi;
+  snapshot: UiSnapshot;
+  onChanged(): Promise<void>;
+}) {
   const [settings, setSettings] = useState(snapshot.settings);
   const saveAction = useAsyncAction('设置已保存');
   const googleAction = useAsyncAction('Google 已连接');
+  const excelAction = useAsyncAction('Excel 已导出');
   const saveSettings = async () => {
     const saved = await saveAction.run(() => api.saveSettings(settings));
     if (!saved) return;
@@ -21,6 +27,15 @@ export function SettingsPage({
       aiApiKey: '',
       hasAiApiKey: current.hasAiApiKey || Boolean(current.aiApiKey.trim()),
     }));
+    await onChanged();
+  };
+  const updateStorageMode = (
+    storageMode: UiSnapshot['settings']['storageMode'],
+  ) => {
+    saveAction.reset();
+    googleAction.reset();
+    excelAction.reset();
+    setSettings((current) => ({ ...current, storageMode }));
   };
   const updateProvider = (
     provider: UiSnapshot['settings']['aiProvider'],
@@ -38,40 +53,105 @@ export function SettingsPage({
     const connected = await googleAction.run(() => api.connectGoogle());
     if (!connected) return;
     setSettings((current) => ({ ...current, googleConnected: true }));
+    await onChanged();
+  };
+  const exportExcel = async () => {
+    await excelAction.run(() => api.exportLocalExcel());
   };
   return (
     <section className="page" aria-labelledby="settings-title">
       <header className="page-heading">
         <div><span className="eyebrow">Connections</span><h1 id="settings-title">系统设置</h1></div>
       </header>
-      <div className="connection-card">
-        <span>Google Sheets</span>
-        <strong>{settings.googleConnected ? '已连接' : '未连接'}</strong>
-        <button
-          className="text-button"
-          disabled={googleAction.status === 'pending'}
-          onClick={() => void connectGoogle()}
-        >
-          {googleAction.status === 'pending'
-            ? '连接中…'
-            : settings.googleConnected
-              ? '重新授权'
-              : '连接 Google'}
-        </button>
-        {googleAction.message && (
-          <p
-            className={`action-feedback action-feedback--${googleAction.status}`}
-            role={googleAction.status === 'error' ? 'alert' : 'status'}
-          >
-            {googleAction.message}
-          </p>
-        )}
-      </div>
       <form className="stack-form" onSubmit={(event) => {
         event.preventDefault();
         void saveSettings();
       }}>
-        <label>Spreadsheet ID<input value={settings.spreadsheetId} onChange={(e) => setSettings({ ...settings, spreadsheetId: e.target.value })} /></label>
+        <label>数据存储
+          <select
+            value={settings.storageMode}
+            disabled={!snapshot.storageModeSupported}
+            onChange={(event) => updateStorageMode(
+              event.target.value as UiSnapshot['settings']['storageMode'],
+            )}
+          >
+            <option value="local">本地 Excel</option>
+            <option value="google">Google Sheets</option>
+          </select>
+        </label>
+        {!snapshot.storageModeSupported && (
+          <p className="action-feedback action-feedback--error" role="alert">
+            当前扩展后台版本不支持本地存储，请在扩展管理页重新加载插件。
+          </p>
+        )}
+        {settings.storageMode === 'google' ? (
+          <>
+            <div className="connection-card">
+              <span>Google Sheets</span>
+              <strong>
+                {settings.googleConnected ? '已连接' : '未连接'}
+              </strong>
+              <button
+                type="button"
+                className="text-button"
+                disabled={googleAction.status === 'pending'}
+                onClick={() => void connectGoogle()}
+              >
+                {googleAction.status === 'pending'
+                  ? '连接中…'
+                  : settings.googleConnected
+                    ? '重新授权'
+                    : '连接 Google'}
+              </button>
+              {googleAction.message && (
+                <p
+                  className={`action-feedback action-feedback--${googleAction.status}`}
+                  role={googleAction.status === 'error' ? 'alert' : 'status'}
+                >
+                  {googleAction.message}
+                </p>
+              )}
+            </div>
+            <label>Spreadsheet ID
+              <input
+                value={settings.spreadsheetId}
+                onChange={(event) => setSettings({
+                  ...settings,
+                  spreadsheetId: event.target.value,
+                })}
+              />
+            </label>
+          </>
+        ) : (
+          <div className="connection-card local-storage-card">
+            <strong>本地模式不会连接 Google API</strong>
+            <div className="storage-summary">
+              <span>外链任务 {snapshot.localData.queue} 条</span>
+              <span>发布记录 {snapshot.localData.published} 条</span>
+              <span>发现域名 {snapshot.localData.domains} 条</span>
+            </div>
+            <p className="backup-warning">
+              卸载扩展或清除浏览器数据可能删除本地记录，请定期导出备份。
+              当前版本暂不支持从 Excel 导入恢复。
+            </p>
+            <button
+              className="button button--ghost"
+              type="button"
+              disabled={excelAction.status === 'pending'}
+              onClick={() => void exportExcel()}
+            >
+              {excelAction.status === 'pending' ? '导出中…' : '导出 Excel'}
+            </button>
+            {excelAction.message && (
+              <p
+                className={`action-feedback action-feedback--${excelAction.status}`}
+                role={excelAction.status === 'error' ? 'alert' : 'status'}
+              >
+                {excelAction.message}
+              </p>
+            )}
+          </div>
+        )}
         <label>AI 提供方
           <select
             value={settings.aiProvider}

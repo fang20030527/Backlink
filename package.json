@@ -10,10 +10,11 @@
     "build:edge": "wxt build -b edge",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "GOOGLE_OAUTH_CLIENT_ID=test.apps.googleusercontent.com ALLOW_TEST_GOOGLE_OAUTH_CLIENT_ID=true wxt build && playwright test",
+    "test:e2e": "GOOGLE_OAUTH_CLIENT_ID=test.apps.googleusercontent.com GOOGLE_WEB_OAUTH_CLIENT_ID=test.apps.googleusercontent.com ALLOW_TEST_GOOGLE_OAUTH_CLIENT_ID=true wxt build && playwright test",
     "check": "tsc --noEmit && vitest run && wxt build"
   },
   "dependencies": {
+    "exceljs": "^4.4.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "zod": "^3.25.64"
@@ -27,6 +28,7 @@
     "@types/react": "^19.1.6",
     "@types/react-dom": "^19.1.5",
     "@wxt-dev/module-react": "^1.1.3",
+    "fake-indexeddb": "^6.2.5",
     "jsdom": "^26.1.0",
     "typescript": "^5.8.3",
     "vitest": "^3.2.4",

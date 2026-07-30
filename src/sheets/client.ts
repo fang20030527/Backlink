@@ -7,33 +7,78 @@ export interface AuthenticatedHttpClient {
   request(path: string, init?: RequestInit): Promise<Response>;
 }
 
+type Sleep = (milliseconds: number) => Promise<void>;
+
+const MAX_RATE_LIMIT_RETRIES = 3;
+
+function defaultSleep(milliseconds: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
+
+function retryDelayMilliseconds(response: Response, retry: number): number {
+  const retryAfter = response.headers.get('Retry-After');
+  if (retryAfter) {
+    const seconds = Number(retryAfter);
+    if (Number.isFinite(seconds) && seconds >= 0) {
+      return seconds * 1_000;
+    }
+    const date = Date.parse(retryAfter);
+    if (!Number.isNaN(date)) {
+      return Math.max(0, date - Date.now());
+    }
+  }
+  return 1_000 * (2 ** retry);
+}
+
 export class GoogleSheetsClient {
   constructor(
     private readonly auth: GoogleTokenProvider,
-    private readonly fetcher: typeof fetch = fetch,
+    private readonly fetcher: typeof fetch = (
+      input,
+      init,
+    ) => globalThis.fetch(input, init),
+    private readonly sleep: Sleep = defaultSleep,
   ) {}
 
   async request(path: string, init: RequestInit = {}): Promise<Response> {
     let token = await this.auth.getToken(false);
+    let authRetried = false;
+    let rateLimitRetries = 0;
 
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      const headers = new Headers(init.headers);
-      headers.set('Authorization', `Bearer ${token}`);
+    while (true) {
+      const response = await this.authorizedRequest(token, path, init);
 
-      const response = await this.fetcher(`https://sheets.googleapis.com${path}`, {
-        ...init,
-        headers,
-      });
-
-      if (response.status !== 401 || attempt === 1) {
-        return response;
+      if (response.status === 401 && !authRetried) {
+        await this.auth.removeToken(token);
+        token = await this.auth.getToken(true);
+        authRetried = true;
+        continue;
       }
 
-      await this.auth.removeToken(token);
-      token = await this.auth.getToken(true);
-    }
+      if (
+        response.status === 429
+        && rateLimitRetries < MAX_RATE_LIMIT_RETRIES
+      ) {
+        await this.sleep(retryDelayMilliseconds(response, rateLimitRetries));
+        rateLimitRetries += 1;
+        continue;
+      }
 
-    throw new Error('Google Sheets authentication retry exhausted');
+      return response;
+    }
+  }
+
+  private authorizedRequest(
+    token: string,
+    path: string,
+    init: RequestInit,
+  ): Promise<Response> {
+    const headers = new Headers(init.headers);
+    headers.set('Authorization', `Bearer ${token}`);
+    return this.fetcher(`https://sheets.googleapis.com${path}`, {
+      ...init,
+      headers,
+    });
   }
 }
 
@@ -138,6 +183,11 @@ export class GoogleSheetsApi {
       ? await this.client.request(path, init)
       : await this.client.request(path);
     if (!response.ok) {
+      if (response.status === 429) {
+        throw new Error(
+          'Google Sheets 请求过于频繁，请等待约 1 分钟后重试',
+        );
+      }
       throw new Error(`Google Sheets request failed: ${response.status}`);
     }
     if (response.status === 204) return undefined as T;

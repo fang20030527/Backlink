@@ -1,9 +1,30 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AiClient } from '../../src/ai/client';
 import { AiRequestError } from '../../src/ai/errors';
 import { validateComment } from '../../src/ai/quality';
 
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
 describe('AI providers', () => {
+  it('calls the default fetch implementation with the global context', async () => {
+    vi.stubGlobal('fetch', vi.fn(function (this: unknown) {
+      if (this !== globalThis) throw new TypeError('Illegal invocation');
+      return Promise.resolve(new Response(JSON.stringify({
+        choices: [{ message: { content: 'Default fetch works.' } }],
+      }), { status: 200 }));
+    }));
+
+    await expect(new AiClient().generate({
+      provider: 'evolink-deepseek-v4',
+      model: 'deepseek-v4-flash',
+      baseUrl: 'https://direct.evolink.ai/v1',
+      apiKey: 'test-secret',
+      prompt: 'Write one comment.',
+    })).resolves.toBe('Default fetch works.');
+  });
+
   it('calls Gemini with the configured model and extracts plain text', async () => {
     const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({
       candidates: [{

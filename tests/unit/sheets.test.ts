@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { BacklinkQueueRow } from '../../src/core/models';
-import { GoogleSheetsApi } from '../../src/sheets/client';
+import {
+  GoogleSheetsApi,
+  GoogleSheetsClient,
+} from '../../src/sheets/client';
 import {
   DiscoveredDomainRepository,
   PublishedLogRepository,
@@ -12,6 +15,7 @@ import {
   type SheetsApi,
   type SpreadsheetInfo,
 } from '../../src/sheets/schema';
+import type { WorkflowStores } from '../../src/storage/contracts';
 
 class MemorySheetsApi implements SheetsApi {
   readonly createdTitles: string[] = [];
@@ -73,6 +77,23 @@ class MemorySheetsApi implements SheetsApi {
 }
 
 describe('Google Sheets schema', () => {
+  it('satisfies the backend-neutral workflow store contracts', () => {
+    const api = new MemorySheetsApi([
+      'backlink_queue',
+      'published_log',
+      'discovered_domains',
+    ]);
+    const stores: WorkflowStores = {
+      queue: new QueueRepository(api, 'sheet-1'),
+      logs: new PublishedLogRepository(api, 'sheet-1'),
+      domains: new DiscoveredDomainRepository(api, 'sheet-1'),
+    };
+
+    expect(stores.queue).toBeInstanceOf(QueueRepository);
+    expect(stores.logs).toBeInstanceOf(PublishedLogRepository);
+    expect(stores.domains).toBeInstanceOf(DiscoveredDomainRepository);
+  });
+
   it('creates exactly the missing approved sheets, headers, and schema version', async () => {
     const api = new MemorySheetsApi(['backlink_queue']);
 
@@ -104,6 +125,68 @@ describe('Google Sheets HTTP adapter', () => {
     expect(client.request).toHaveBeenCalledWith(
       '/v4/spreadsheets/sheet-1/values/backlink_queue!A2%3AM',
     );
+  });
+
+  it('explains an exhausted per-user rate limit without asking for OAuth', async () => {
+    const client = {
+      request: vi.fn().mockResolvedValue(new Response(JSON.stringify({
+        error: {
+          code: 429,
+          message: 'Quota exceeded for quota metric Read requests per minute per user',
+          status: 'RESOURCE_EXHAUSTED',
+        },
+      }), {
+        status: 429,
+        headers: { 'Content-Type': 'application/json' },
+      })),
+    };
+    const api = new GoogleSheetsApi(client);
+
+    await expect(api.readValues('sheet-1', 'backlink_queue!A2:M'))
+      .rejects.toThrow(
+        'Google Sheets 请求过于频繁，请等待约 1 分钟后重试',
+      );
+  });
+});
+
+describe('Google Sheets HTTP client', () => {
+  it('backs off and retries a rate-limited request', async () => {
+    const auth = {
+      getToken: vi.fn().mockResolvedValue('token-1'),
+      removeToken: vi.fn(),
+    };
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(new Response('', {
+        status: 429,
+        headers: { 'Retry-After': '2' },
+      }))
+      .mockResolvedValueOnce(new Response('', { status: 200 }));
+    const sleep = vi.fn().mockResolvedValue(undefined);
+    const client = new GoogleSheetsClient(auth, fetcher, sleep);
+
+    await expect(client.request('/v4/spreadsheets/sheet-1'))
+      .resolves.toMatchObject({ status: 200 });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(sleep).toHaveBeenCalledWith(2_000);
+  });
+
+  it('returns the final 429 after bounded retries', async () => {
+    const auth = {
+      getToken: vi.fn().mockResolvedValue('token-1'),
+      removeToken: vi.fn(),
+    };
+    const fetcher = vi.fn().mockResolvedValue(
+      new Response('', { status: 429 }),
+    );
+    const sleep = vi.fn().mockResolvedValue(undefined);
+    const client = new GoogleSheetsClient(auth, fetcher, sleep);
+
+    await expect(client.request('/v4/spreadsheets/sheet-1'))
+      .resolves.toMatchObject({ status: 429 });
+    expect(fetcher).toHaveBeenCalledTimes(4);
+    expect(sleep).toHaveBeenNthCalledWith(1, 1_000);
+    expect(sleep).toHaveBeenNthCalledWith(2, 2_000);
+    expect(sleep).toHaveBeenNthCalledWith(3, 4_000);
   });
 });
 

@@ -1,4 +1,5 @@
 import type { BacklinkQueueRow, ProjectConfig } from '../core/models';
+import type { LocalDatabase } from '../local/database';
 import type { GoogleAuth } from './chrome';
 import type { DiagnosticLog } from './diagnostics';
 import type { SettingsStore } from './settings';
@@ -17,6 +18,7 @@ interface UiControllerOptions {
   candidate: CandidateTabGateway;
   workflow: WorkflowService;
   diagnostics: DiagnosticLog;
+  localDatabase: Pick<LocalDatabase, 'verify' | 'summary'>;
 }
 
 export class UiController {
@@ -55,8 +57,25 @@ export class UiController {
     const activeProject = projects.find(({ id }) => id === app.activeProjectId)
       ?? projects[0];
     let rows: BacklinkQueueRow[] = [];
-    if (app.googleConnected && app.spreadsheetId && activeProject) {
-      rows = await this.options.workflow.queueRows();
+    let localData = { queue: 0, published: 0, domains: 0 };
+    let connectionError = '';
+    const canReadQueue = activeProject && (
+      app.storageMode === 'local'
+      || (app.googleConnected && Boolean(app.spreadsheetId))
+    );
+    if (canReadQueue || app.storageMode === 'local') {
+      try {
+        if (canReadQueue) {
+          rows = await this.options.workflow.queueRows();
+        }
+        if (app.storageMode === 'local') {
+          localData = await this.options.localDatabase.summary();
+        }
+      } catch (reason) {
+        connectionError = reason instanceof Error
+          ? reason.message
+          : '当前数据存储暂时无法读取';
+      }
     }
     const current = rows.find(({ status }) => (
       status === 'claimed' || status === 'processing'
@@ -64,6 +83,8 @@ export class UiController {
     return {
       running: app.running,
       activeProjectId: activeProject?.id ?? '',
+      storageModeSupported: true,
+      connectionError,
       metrics: {
         pending: rows.filter(({ status }) => status === 'pending').length,
         skipped: rows.filter(({ status }) => status === 'skipped').length,
@@ -72,6 +93,7 @@ export class UiController {
       currentTask: current
         ? { id: current.id, phase: '分析并生成评论', url: current.url }
         : null,
+      localData,
       audits: audits.map((record) => ({
         id: record.id,
         domain: record.domain,
@@ -83,12 +105,12 @@ export class UiController {
       })),
       projects,
       settings: {
+        storageMode: app.storageMode,
         googleConnected: app.googleConnected,
         spreadsheetId: app.spreadsheetId,
-        aiProvider: activeProject?.aiProvider ?? 'gemini',
-        aiModel: activeProject?.model ?? 'gemini-2.5-flash',
-        aiBaseUrl: activeProject?.apiBaseUrl
-          ?? 'https://generativelanguage.googleapis.com/v1beta',
+        aiProvider: activeProject?.aiProvider ?? app.aiProvider,
+        aiModel: activeProject?.model ?? app.aiModel,
+        aiBaseUrl: activeProject?.apiBaseUrl ?? app.aiBaseUrl,
         aiApiKey: '',
         hasAiApiKey: Boolean(app.aiApiKey),
         maxRows: app.maxRows,
@@ -103,8 +125,12 @@ export class UiController {
 
   private async resume(): Promise<void> {
     const app = await this.options.settings.getAppSettings();
-    if (!app.googleConnected || !app.spreadsheetId) {
-      throw new Error('请先连接 Google 并设置 Spreadsheet ID');
+    if (app.storageMode === 'google') {
+      if (!app.googleConnected || !app.spreadsheetId) {
+        throw new Error('请先连接 Google 并设置 Spreadsheet ID');
+      }
+    } else {
+      await this.options.localDatabase.verify();
     }
     if (!app.activeProjectId) throw new Error('请先创建并选择项目');
     if (!app.aiApiKey) throw new Error('请先保存 AI API Key');
@@ -151,10 +177,7 @@ export class UiController {
     const row = (await this.options.workflow.queueRows())
       .find((item) => item.id === id);
     if (row?.status === 'filled') {
-      const app = await this.options.settings.getAppSettings();
-      const { QueueRepository } = await import('../sheets/repositories');
-      await new QueueRepository(this.options.api, app.spreadsheetId)
-        .transition(id, 'filled', 'skipped', { skipReason: 'user_skipped' });
+      await this.options.workflow.skipFilled(id);
     }
     await this.options.audits.remove(id);
   }
@@ -187,12 +210,20 @@ export class UiController {
       });
     }
     const saved = await this.options.settings.saveAppSettings({
+      storageMode: settings.storageMode,
       spreadsheetId: settings.spreadsheetId.trim(),
+      aiProvider: settings.aiProvider,
+      aiModel: settings.aiModel,
+      aiBaseUrl: settings.aiBaseUrl,
       aiApiKey: settings.aiApiKey,
       maxRows: settings.maxRows,
       maxPages: settings.maxPages,
     });
-    if (saved.googleConnected && saved.spreadsheetId) {
+    if (
+      saved.storageMode === 'google'
+      && saved.googleConnected
+      && saved.spreadsheetId
+    ) {
       await ensureSchema(this.options.api, saved.spreadsheetId);
     }
   }

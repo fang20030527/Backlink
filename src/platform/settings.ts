@@ -4,10 +4,16 @@ import type { ProjectConfig } from '../core/models';
 const PROJECTS_KEY = 'projects';
 const APP_SETTINGS_KEY = 'appSettings';
 
+export type StorageMode = 'google' | 'local';
+
 export interface AppSettings {
+  storageMode: StorageMode;
   spreadsheetId: string;
   activeProjectId: string;
   running: boolean;
+  aiProvider: ProjectConfig['aiProvider'];
+  aiModel: string;
+  aiBaseUrl: string;
   aiApiKey: string;
   maxRows: number;
   maxPages: number;
@@ -15,9 +21,13 @@ export interface AppSettings {
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
+  storageMode: 'local',
   spreadsheetId: '',
   activeProjectId: '',
   running: false,
+  aiProvider: 'gemini',
+  aiModel: 'gemini-2.5-flash',
+  aiBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
   aiApiKey: '',
   maxRows: 1_000,
   maxPages: 20,
@@ -25,9 +35,17 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
 };
 
 const appSettingsSchema: z.ZodType<AppSettings> = z.object({
+  storageMode: z.enum(['google', 'local']),
   spreadsheetId: z.string(),
   activeProjectId: z.string(),
   running: z.boolean(),
+  aiProvider: z.enum([
+    'gemini',
+    'openai-compatible',
+    'evolink-deepseek-v4',
+  ]),
+  aiModel: z.string().min(1),
+  aiBaseUrl: z.string().url(),
   aiApiKey: z.string(),
   maxRows: z.number().int().positive(),
   maxPages: z.number().int().positive(),
@@ -87,17 +105,37 @@ export class SettingsStore {
 
   async getAppSettings(): Promise<AppSettings> {
     const result = await this.area.get(APP_SETTINGS_KEY);
+    const stored = result[APP_SETTINGS_KEY];
+    const record = stored && typeof stored === 'object'
+      ? stored as Record<string, unknown>
+      : {};
+    const storageMode = record.storageMode === 'google'
+      || record.storageMode === 'local'
+      ? record.storageMode
+      : (
+          record.googleConnected === true
+          || (
+            typeof record.spreadsheetId === 'string'
+            && record.spreadsheetId.trim().length > 0
+          )
+        )
+        ? 'google'
+        : 'local';
     return appSettingsSchema.parse({
       ...DEFAULT_APP_SETTINGS,
-      ...(result[APP_SETTINGS_KEY] ?? {}),
+      ...record,
+      storageMode,
     });
   }
 
   async saveAppSettings(patch: Partial<AppSettings>): Promise<AppSettings> {
     const current = await this.getAppSettings();
+    const changesStorageMode = patch.storageMode !== undefined
+      && patch.storageMode !== current.storageMode;
     const next = appSettingsSchema.parse({
       ...current,
       ...patch,
+      running: changesStorageMode ? false : (patch.running ?? current.running),
       aiApiKey: patch.aiApiKey?.trim() ? patch.aiApiKey : current.aiApiKey,
     });
     await this.area.set({ [APP_SETTINGS_KEY]: next });
