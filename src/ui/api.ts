@@ -62,6 +62,7 @@ export interface UiApi {
   pauseCollection(taskId: string): Promise<void>;
   resumeCollection(taskId: string, tabId?: number): Promise<void>;
   stopCollection(taskId: string): Promise<void>;
+  wakeCollection(): Promise<void>;
   pickMirrorLocator(
     tabId: number,
     kind: MirrorLocatorKind,
@@ -72,8 +73,6 @@ export interface UiApi {
   selectCurrentMirrorTab(): Promise<MirrorTabSummary>;
   startPublishing(): Promise<void>;
   pausePublishing(): Promise<void>;
-  pause(): Promise<void>;
-  resume(): Promise<void>;
   openTask(id: string): Promise<void>;
   fillAudit(id: string, comment: string): Promise<void>;
   regenerateAudit(id: string): Promise<void>;
@@ -167,6 +166,7 @@ export function createRuntimeUiApi(
       ...(tabId === undefined ? {} : { tabId }),
     }),
     stopCollection: (taskId) => send('stopCollection', { taskId }),
+    wakeCollection: () => send('wakeCollection'),
     pickMirrorLocator: (tabId, kind) => send('pickMirrorLocator', {
       tabId,
       kind,
@@ -179,11 +179,6 @@ export function createRuntimeUiApi(
       await send('startPublishing');
     },
     pausePublishing: () => send('pausePublishing'),
-    pause: () => send('pause'),
-    resume: async () => {
-      await requireOrigins(['http://*/*', 'https://*/*']);
-      await send('resume');
-    },
     openTask: (id) => send('openTask', { id }),
     fillAudit: async (id, comment) => {
       await requireOrigins(['http://*/*', 'https://*/*']);

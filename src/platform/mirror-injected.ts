@@ -12,10 +12,21 @@ export function installMirrorCaptureInMain(
 ): void {
   const marker = '__backlinkMirrorCaptureInstalled__';
   const markedWindow = window as unknown as Window & Record<string, unknown>;
-  if (markedWindow[marker]) return;
-  markedWindow[marker] = true;
+  const installed = markedWindow[marker];
+  if (
+    installed
+    && typeof installed === 'object'
+    && Object.hasOwn(installed, 'input')
+  ) {
+    (installed as { input: InjectedCaptureInput }).input = input;
+    return;
+  }
+  if (installed) return;
+  const state = { input };
+  markedWindow[marker] = state;
 
   const emitResponse = async (endpoint: string, response: Response) => {
+    const current = state.input;
     if (
       !response.ok
       || !new URL(endpoint, location.href).pathname.toLowerCase()
@@ -23,16 +34,16 @@ export function installMirrorCaptureInMain(
     ) return;
     try {
       const text = await response.clone().text();
-      if (new TextEncoder().encode(text).byteLength > input.maxBytes) return;
+      if (new TextEncoder().encode(text).byteLength > current.maxBytes) return;
       window.postMessage({
         source: 'backlink-mirror-capture',
         type: 'MIRROR_CAPTURE',
-        taskId: input.taskId,
-        sessionId: input.sessionId,
-        origin: input.origin,
+        taskId: current.taskId,
+        sessionId: current.sessionId,
+        origin: current.origin,
         endpoint: new URL(endpoint, location.href).href,
         json: JSON.parse(text) as unknown,
-      }, input.origin);
+      }, current.origin);
     } catch {
       // A non-JSON or unreadable response is ignored.
     }
@@ -66,6 +77,7 @@ export function installMirrorCaptureInMain(
     body?: Document | XMLHttpRequestBodyInit | null,
   ): void {
     this.addEventListener('loadend', () => {
+      const current = state.input;
       const endpoint = (
         this as XMLHttpRequest & Record<string, unknown>
       )[endpointKey];
@@ -80,16 +92,16 @@ export function installMirrorCaptureInMain(
         const text = typeof this.responseText === 'string'
           ? this.responseText
           : '';
-        if (new TextEncoder().encode(text).byteLength > input.maxBytes) return;
+        if (new TextEncoder().encode(text).byteLength > current.maxBytes) return;
         window.postMessage({
           source: 'backlink-mirror-capture',
           type: 'MIRROR_CAPTURE',
-          taskId: input.taskId,
-          sessionId: input.sessionId,
-          origin: input.origin,
+          taskId: current.taskId,
+          sessionId: current.sessionId,
+          origin: current.origin,
           endpoint: new URL(endpoint, location.href).href,
           json: JSON.parse(text) as unknown,
-        }, input.origin);
+        }, current.origin);
       } catch {
         // A non-JSON or unreadable response is ignored.
       }
@@ -252,31 +264,30 @@ export function installMirrorBridgeInIsolated(
   });
 }
 
-function resolveInjectedLocator(locator: ElementLocator | null): Element | null {
-  if (!locator) return null;
-  if (locator.strategy === 'css') {
-    try {
-      return document.querySelector(locator.value);
-    } catch {
-      return null;
-    }
-  }
-  const selector = locator.role === 'button'
-    ? '[role="button"],button'
-    : locator.role === 'link'
-      ? '[role="link"],a'
-      : `[role="${locator.role}"]`;
-  return [...document.querySelectorAll(selector)].find((element) => (
-    element.textContent?.trim() === locator.value
-  )) ?? null;
-}
-
 export function queryMirrorDomainInPage(input: {
   domain: string;
   search: ElementLocator | null;
   submit: ElementLocator | null;
 }): 'submitted' | 'needs_search_locator' | 'needs_submit_locator' {
-  const search = resolveInjectedLocator(input.search);
+  const resolveLocator = (locator: ElementLocator | null): Element | null => {
+    if (!locator) return null;
+    if (locator.strategy === 'css') {
+      try {
+        return document.querySelector(locator.value);
+      } catch {
+        return null;
+      }
+    }
+    const selector = locator.role === 'button'
+      ? '[role="button"],button'
+      : locator.role === 'link'
+        ? '[role="link"],a'
+        : `[role="${locator.role}"]`;
+    return [...document.querySelectorAll(selector)].find((element) => (
+      element.textContent?.trim() === locator.value
+    )) ?? null;
+  };
+  const search = resolveLocator(input.search);
   if (!(search instanceof HTMLInputElement)) return 'needs_search_locator';
   const setter = Object.getOwnPropertyDescriptor(
     HTMLInputElement.prototype,
@@ -285,7 +296,7 @@ export function queryMirrorDomainInPage(input: {
   setter?.call(search, input.domain);
   search.dispatchEvent(new Event('input', { bubbles: true }));
   search.dispatchEvent(new Event('change', { bubbles: true }));
-  const submit = resolveInjectedLocator(input.submit);
+  const submit = resolveLocator(input.submit);
   if (submit instanceof HTMLElement) {
     submit.click();
     return 'submitted';
@@ -300,7 +311,25 @@ export function queryMirrorDomainInPage(input: {
 export function clickNextPageInPage(
   locator: ElementLocator | null,
 ): 'clicked' | 'done' {
-  const element = resolveInjectedLocator(locator);
+  const resolveLocator = (value: ElementLocator | null): Element | null => {
+    if (!value) return null;
+    if (value.strategy === 'css') {
+      try {
+        return document.querySelector(value.value);
+      } catch {
+        return null;
+      }
+    }
+    const selector = value.role === 'button'
+      ? '[role="button"],button'
+      : value.role === 'link'
+        ? '[role="link"],a'
+        : `[role="${value.role}"]`;
+    return [...document.querySelectorAll(selector)].find((candidate) => (
+      candidate.textContent?.trim() === value.value
+    )) ?? null;
+  };
+  const element = resolveLocator(locator);
   if (
     !(element instanceof HTMLElement)
     || element.hasAttribute('disabled')

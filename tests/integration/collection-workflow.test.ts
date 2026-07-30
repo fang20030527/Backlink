@@ -256,7 +256,7 @@ describe('resumable collection workflow', () => {
 
   it('persists needs_attention when the selected tab disappears', async () => {
     const { service } = await harness({
-      queryError: new Error('mirror_tab_closed'),
+      queryError: new Error('No tab with id: 42.'),
     });
     const task = await service.create({
       projectId: 'project-1',

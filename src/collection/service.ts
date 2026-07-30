@@ -53,6 +53,20 @@ const ACTIVE_STATUSES: readonly CollectionTaskStatus[] = [
   'probing',
 ];
 
+function collectionAttentionReason(error: unknown): string {
+  if (error instanceof SemrushSchemaError) return 'schema_changed';
+  const message = error instanceof Error
+    ? error.message
+    : String(error || 'collection_failed');
+  if (
+    /no tab with id|invalid tab id|tab (?:was )?closed|mirror_tab_closed/i
+      .test(message)
+  ) {
+    return 'mirror_tab_closed';
+  }
+  return message;
+}
+
 export class CollectionService {
   private readonly inbox = new CollectionCaptureInbox();
   private readonly idFactory: () => string;
@@ -307,11 +321,7 @@ export class CollectionService {
         });
       }
     } catch (error) {
-      const reason = error instanceof SemrushSchemaError
-        ? 'schema_changed'
-        : error instanceof Error
-          ? error.message
-          : 'collection_failed';
+      const reason = collectionAttentionReason(error);
       if (error instanceof SemrushSchemaError) {
         await this.options.diagnostics.add(
           'warning',

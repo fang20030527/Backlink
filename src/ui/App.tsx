@@ -72,8 +72,12 @@ export function App({ api = createRuntimeUiApi() }: { api?: UiApi }) {
   const refreshSnapshot = useCallback(async () => {
     try {
       const value = await api.getSnapshot();
-      setSnapshot(normalizeSnapshot(value));
+      const normalized = normalizeSnapshot(value);
+      setSnapshot(normalized);
       setError('');
+      if (normalized.collection.running) {
+        void api.wakeCollection().catch(() => undefined);
+      }
       return true;
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : '无法读取扩展状态');
@@ -83,6 +87,10 @@ export function App({ api = createRuntimeUiApi() }: { api?: UiApi }) {
 
   useEffect(() => {
     void refreshSnapshot();
+    const refreshInterval = window.setInterval(() => {
+      void refreshSnapshot();
+    }, 2_000);
+    return () => window.clearInterval(refreshInterval);
   }, [refreshSnapshot]);
 
   if (error) {

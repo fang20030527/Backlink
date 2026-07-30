@@ -185,7 +185,7 @@ describe('UI settings boundary', () => {
       localDatabase,
     });
 
-    await controller.dispatch('resume');
+    await controller.dispatch('startPublishing');
 
     expect(localDatabase.verify).toHaveBeenCalledOnce();
     expect((await settings.getAppSettings()).publishingRunning).toBe(true);
@@ -220,7 +220,7 @@ describe('UI settings boundary', () => {
       localDatabase,
     });
 
-    await expect(controller.dispatch('resume'))
+    await expect(controller.dispatch('startPublishing'))
       .rejects.toThrow('本地数据存储不可用');
     expect((await settings.getAppSettings()).publishingRunning).toBe(false);
     expect(wake).not.toHaveBeenCalled();

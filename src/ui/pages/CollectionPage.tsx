@@ -14,6 +14,13 @@ const STATUS_LABELS: Record<CollectionTask['status'], string> = {
   failed: '失败',
 };
 
+const PAUSE_REASON_LABELS: Record<string, string> = {
+  mirror_tab_closed: '工作标签页已关闭',
+  mirror_session_missing: '采集会话已失效，请重新选择标签页',
+  user_paused: '用户已暂停',
+  schema_changed: 'Semrush 返回结构已变化',
+};
+
 export function CollectionPage({
   api,
   snapshot,
@@ -188,7 +195,11 @@ export function CollectionPage({
                 第 {task.currentPage} 页 · 捕获 {task.capturedCount} ·
                 过滤 {task.filteredCount} · 符合 {task.eligibleCount}
               </p>
-              {task.pauseReason && <small>{task.pauseReason}</small>}
+              {task.pauseReason && (
+                <small>
+                  {PAUSE_REASON_LABELS[task.pauseReason] ?? task.pauseReason}
+                </small>
+              )}
               <div className="inline-actions">
                 {task.status === 'draft' && selectedTab && (
                   <button type="button" onClick={() => void run(

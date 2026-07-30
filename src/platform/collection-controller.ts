@@ -74,6 +74,10 @@ export class CollectionController {
     return this.options.collection.stop(taskId);
   }
 
+  wakeCollection(): Promise<void> {
+    return this.options.collection.wake();
+  }
+
   pickMirrorLocator(
     tabId: number,
     kind: MirrorLocatorKind,

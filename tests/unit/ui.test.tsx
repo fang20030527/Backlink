@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/ui/App';
 import type { UiApi, UiSnapshot } from '../../src/ui/api';
@@ -153,14 +159,13 @@ function fakeApi(): UiApi {
     pauseCollection: vi.fn().mockResolvedValue(undefined),
     resumeCollection: vi.fn().mockResolvedValue(undefined),
     stopCollection: vi.fn().mockResolvedValue(undefined),
+    wakeCollection: vi.fn().mockResolvedValue(undefined),
     pickMirrorLocator: vi.fn().mockResolvedValue(undefined),
     queueLibraryRecords: vi.fn().mockResolvedValue(1),
     reprobeLibraryRecords: vi.fn().mockResolvedValue(1),
     resetMirrorProfile: vi.fn().mockResolvedValue(undefined),
     startPublishing: vi.fn().mockResolvedValue(undefined),
     pausePublishing: vi.fn().mockResolvedValue(undefined),
-    pause: vi.fn().mockResolvedValue(undefined),
-    resume: vi.fn().mockResolvedValue(undefined),
     openTask: vi.fn().mockResolvedValue(undefined),
     fillAudit: vi.fn().mockResolvedValue(undefined),
     regenerateAudit: vi.fn().mockResolvedValue(undefined),
@@ -175,6 +180,26 @@ function fakeApi(): UiApi {
 }
 
 describe('Side Panel workflow', () => {
+  it('refreshes collection progress while the panel stays open', async () => {
+    vi.useFakeTimers();
+    try {
+      const api = fakeApi();
+      render(<App api={api} />);
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(api.getSnapshot).toHaveBeenCalledOnce();
+
+      await act(async () => {
+        vi.advanceTimersByTime(2_000);
+        await Promise.resolve();
+      });
+      expect(api.getSnapshot).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('shows five independent primary entries', async () => {
     render(<App api={fakeApi()} />);
 

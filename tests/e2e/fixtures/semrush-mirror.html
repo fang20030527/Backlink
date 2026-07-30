@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Local Semrush Mirror Fixture</title>
+  </head>
+  <body>
+    <main>
+      <h1>Backlinks</h1>
+      <form id="domain-form">
+        <label>
+          Domain
+          <input name="target" aria-label="Domain" autocomplete="off">
+        </label>
+        <button type="submit" aria-label="Search backlinks">Search</button>
+      </form>
+      <p id="result-status" role="status">Waiting</p>
+      <button id="next" type="button" aria-label="Next page">Next</button>
+    </main>
+    <script>
+      let page = 1;
+      let target = '';
+
+      async function load() {
+        const response = await fetch(
+          `/backlinks/webapi2?target=${encodeURIComponent(target)}&page=${page}`,
+        );
+        const json = await response.json();
+        document.querySelector('#result-status').textContent =
+          `${target} page ${page}: ${json.data.rows.length} rows`;
+      }
+
+      document.querySelector('#domain-form').addEventListener(
+        'submit',
+        (event) => {
+          event.preventDefault();
+          target = new FormData(event.currentTarget).get('target').toString();
+          page = 1;
+          void load();
+        },
+      );
+      document.querySelector('#next').addEventListener('click', () => {
+        page += 1;
+        void load();
+      });
+    </script>
+  </body>
+</html>

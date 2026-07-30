@@ -10,23 +10,24 @@ import type { SubmissionSignals } from '../publish/verify';
 const CANDIDATE_SCRIPT = 'content-scripts/candidate.js';
 
 async function waitForComplete(tabId: number): Promise<void> {
-  const current = await chrome.tabs.get(tabId);
-  if (current.status === 'complete') return;
-  await new Promise<void>((resolve, reject) => {
-    const listener = (
-      updatedTabId: number,
-      changeInfo: chrome.tabs.TabChangeInfo,
-    ) => {
-      if (updatedTabId !== tabId || changeInfo.status !== 'complete') return;
-      chrome.tabs.onUpdated.removeListener(listener);
-      resolve();
-    };
-    chrome.tabs.onUpdated.addListener(listener);
-    setTimeout(() => {
-      chrome.tabs.onUpdated.removeListener(listener);
-      reject(new Error(`Candidate tab did not finish loading: ${tabId}`));
-    }, 30_000);
-  });
+  const isReady = (tab: Pick<chrome.tabs.Tab, 'status' | 'url'>) => (
+    tab.status === 'complete'
+    && typeof tab.url === 'string'
+    && /^https?:\/\//i.test(tab.url)
+  );
+  const startedAt = Date.now();
+  let readySince = 0;
+  while (Date.now() - startedAt < 30_000) {
+    const tab = await chrome.tabs.get(tabId);
+    if (isReady(tab)) {
+      readySince ||= Date.now();
+      if (Date.now() - readySince >= 100) return;
+    } else {
+      readySince = 0;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  throw new Error(`Candidate tab did not finish loading: ${tabId}`);
 }
 
 async function injectCandidateScript(tabId: number): Promise<void> {

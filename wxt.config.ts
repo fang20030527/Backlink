@@ -10,6 +10,9 @@ if (existsSync('.env.local')) process.loadEnvFile('.env.local');
 
 const googleOAuthClientId = requireGoogleOAuthClientId(process.env);
 const googleWebOAuthClientId = requireGoogleWebOAuthClientId(process.env);
+const testFixtureHost = process.env.ALLOW_TEST_GOOGLE_OAUTH_CLIENT_ID === 'true'
+  ? ['http://127.0.0.1/*']
+  : [];
 
 export default defineConfig({
   modules: ['@wxt-dev/module-react'],
@@ -31,6 +34,7 @@ export default defineConfig({
     permissions: ['sidePanel', 'scripting', 'tabs', 'storage', 'identity', 'alarms'],
     host_permissions: [
       'https://sheets.googleapis.com/*',
+      ...testFixtureHost,
     ],
     optional_host_permissions: ['http://*/*', 'https://*/*'],
     oauth2: {

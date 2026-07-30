@@ -35,9 +35,7 @@ export class UiController {
   async dispatch(action: string, payload?: unknown): Promise<unknown> {
     switch (action) {
       case 'getSnapshot': return this.snapshot();
-      case 'pause':
       case 'pausePublishing': return this.pause();
-      case 'resume':
       case 'startPublishing': return this.resume();
       case 'createCollection': return this.requireCollection()
         .createCollection(payload as CreateCollectionRequest);
@@ -57,6 +55,7 @@ export class UiController {
       case 'stopCollection': return this.requireCollection().stopCollection(
         this.idFrom(payload, 'taskId'),
       );
+      case 'wakeCollection': return this.requireCollection().wakeCollection();
       case 'pickMirrorLocator': return this.requireCollection()
         .pickMirrorLocator(
           this.numberFrom(payload, 'tabId'),
