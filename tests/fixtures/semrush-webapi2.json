@@ -1,0 +1,17 @@
+{
+  "data": {
+    "rows": [
+      {
+        "source_url": "https://blog.example.com/2026/guide/",
+        "source_domain": "blog.example.com",
+        "link_type": "text",
+        "status": "active",
+        "new_lost": "new",
+        "authority_score": 18,
+        "nofollow": true,
+        "anchor": "Guide",
+        "account_email": "must-not-survive@example.com"
+      }
+    ]
+  }
+}
