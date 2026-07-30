@@ -7,7 +7,10 @@ import type {
   CandidateProbePolicy,
 } from '../candidate/contracts';
 import type { MirrorCaptureEnvelope } from '../capture/contracts';
-import type { MirrorLocatorKind } from '../platform/mirror-locators';
+import type {
+  MirrorLocatorKind,
+  MirrorProfile,
+} from '../platform/mirror-locators';
 
 export interface MirrorCaptureSender {
   tab?: {
@@ -49,6 +52,8 @@ export interface MirrorTabDriver {
     message: MirrorCaptureEnvelope,
     sender: MirrorCaptureSender,
   ): Promise<boolean>;
+  profile(origin: string): Promise<MirrorProfile | null>;
+  resetProfile(origin: string): Promise<void>;
 }
 
 export interface CandidateProbe {

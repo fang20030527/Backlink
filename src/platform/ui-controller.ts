@@ -64,6 +64,10 @@ export class UiController {
         );
       case 'queueLibraryRecords': return this.requirePublishing()
         .queueLibraryRecords(this.idsFrom(payload));
+      case 'reprobeLibraryRecords': return this.requireCollection()
+        .reprobeLibraryRecords(this.idsFrom(payload));
+      case 'resetMirrorProfile': return this.requireCollection()
+        .resetMirrorProfile(this.stringFrom(payload, 'origin'));
       case 'openTask': return this.openTask(this.idFrom(payload));
       case 'fillAudit': return this.fillAudit(payload);
       case 'regenerateAudit': return this.regenerateAudit(this.idFrom(payload));
@@ -143,6 +147,7 @@ export class UiController {
       running: app.collectionRunning,
       tasks: [],
       selectedTab: null,
+      locatorHealth: null,
     } as UiSnapshot['collection'];
     let library = {
       records: [],
@@ -329,6 +334,14 @@ export class UiController {
     const value = (payload as Record<string, unknown> | undefined)?.[key];
     if (!Number.isInteger(value)) throw new Error(`${key} must be an integer`);
     return value as number;
+  }
+
+  private stringFrom(payload: unknown, key: string): string {
+    const value = (payload as Record<string, unknown> | undefined)?.[key];
+    if (typeof value !== 'string' || !value) {
+      throw new Error(`${key} must be a nonempty string`);
+    }
+    return value;
   }
 
   private optionalNumberFrom(

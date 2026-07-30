@@ -121,6 +121,54 @@ export class CollectionService {
     return stores.library.list(projectId);
   }
 
+  async reprobeLibraryRecords(ids: string[]): Promise<number> {
+    const { stores } = await this.resolveStores();
+    const uniqueIds = [...new Set(ids)];
+    const records = await Promise.all(
+      uniqueIds.map((id) => stores.library.get(id)),
+    );
+    if (records.some((record) => !record)) {
+      throw new Error('找不到所选外链记录');
+    }
+    const selected = records as BacklinkLibraryRecord[];
+    const now = this.clock();
+    const updates: BacklinkLibraryRecord[] = [];
+    for (const record of selected) {
+      const project = await this.options.settings.getProject(record.projectId);
+      if (!project) throw new Error(`Project not found: ${record.projectId}`);
+      try {
+        const analysis = await this.options.candidate.probe(record.sourceUrl, {
+          allowBodyLinkFallback: project.allowBodyLinkFallback,
+          requireRecentComment: true,
+          maxCommentAgeYears: 2,
+          now: now.toISOString(),
+        });
+        const eligible = analysis.publishable && Boolean(analysis.form);
+        updates.push({
+          ...record,
+          state: eligible ? 'eligible' : 'ineligible',
+          filterReason: eligible ? '' : (analysis.skipReason || 'page_error'),
+          pageTitle: analysis.title,
+          commentAdapter: analysis.form?.adapter ?? '',
+          latestCommentAt: analysis.latestCommentAt,
+          linkPlacement: eligible ? analysis.linkPlacement : '',
+          probedAt: now.toISOString(),
+          updatedAt: now.toISOString(),
+        });
+      } catch {
+        updates.push({
+          ...record,
+          state: 'ineligible',
+          filterReason: 'page_error',
+          probedAt: now.toISOString(),
+          updatedAt: now.toISOString(),
+        });
+      }
+    }
+    if (updates.length > 0) await stores.library.upsert(updates);
+    return updates.length;
+  }
+
   async start(taskId: string, tabId: number): Promise<void> {
     const context = await this.resolveStores();
     const task = await this.requiredTask(context.stores, taskId);

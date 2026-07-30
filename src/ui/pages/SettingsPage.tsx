@@ -129,6 +129,8 @@ export function SettingsPage({
               <span>外链任务 {snapshot.localData.queue} 条</span>
               <span>发布记录 {snapshot.localData.published} 条</span>
               <span>发现域名 {snapshot.localData.domains} 条</span>
+              <span>采集任务 {snapshot.localData.collectionTasks} 条</span>
+              <span>外链库 {snapshot.localData.library} 条</span>
             </div>
             <p className="backup-warning">
               卸载扩展或清除浏览器数据可能删除本地记录，请定期导出备份。
@@ -152,6 +154,38 @@ export function SettingsPage({
             )}
           </div>
         )}
+        <div className="connection-card mirror-settings-card">
+          <span>Semrush 镜像定位</span>
+          <strong>
+            {snapshot.collection.locatorHealth
+              ? snapshot.collection.locatorHealth.origin
+              : '尚未选择镜像站'}
+          </strong>
+          {snapshot.collection.locatorHealth && (
+            <>
+              <div className="locator-health">
+                <span>
+                  搜索框 {snapshot.collection.locatorHealth.search ? '✓' : '—'}
+                </span>
+                <span>
+                  查询按钮 {snapshot.collection.locatorHealth.submit ? '✓' : '—'}
+                </span>
+                <span>
+                  下一页 {snapshot.collection.locatorHealth.next ? '✓' : '—'}
+                </span>
+              </div>
+              <button
+                type="button"
+                className="button button--ghost"
+                onClick={() => void api.resetMirrorProfile(
+                  snapshot.collection.locatorHealth!.origin,
+                ).then(onChanged)}
+              >
+                重置当前镜像定位
+              </button>
+            </>
+          )}
+        </div>
         <label>AI 提供方
           <select
             value={settings.aiProvider}

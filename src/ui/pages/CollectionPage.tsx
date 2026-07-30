@@ -1,0 +1,230 @@
+import { useMemo, useState } from 'react';
+import type { CollectionTask } from '../../collection/models';
+import type { MirrorTabSummary } from '../../platform/collection-controller';
+import type { UiApi, UiSnapshot } from '../api';
+
+const STATUS_LABELS: Record<CollectionTask['status'], string> = {
+  draft: '待开始',
+  collecting: '采集中',
+  paused: '已暂停',
+  probing: '页面检测中',
+  completed: '已完成',
+  needs_attention: '需要处理',
+  stopped: '已停止',
+  failed: '失败',
+};
+
+export function CollectionPage({
+  api,
+  snapshot,
+  onChanged,
+}: {
+  api: UiApi;
+  snapshot: UiSnapshot;
+  onChanged(): Promise<void>;
+}) {
+  const project = snapshot.projects.find(
+    ({ id }) => id === snapshot.activeProjectId,
+  ) ?? snapshot.projects[0];
+  const [targets, setTargets] = useState('');
+  const [maxRows, setMaxRows] = useState(project?.collectionMaxRows ?? 1_000);
+  const [maxPages, setMaxPages] = useState(project?.collectionMaxPages ?? 20);
+  const [selectedTab, setSelectedTab] = useState<MirrorTabSummary | null>(
+    snapshot.collection.selectedTab,
+  );
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const activeTask = useMemo(() => snapshot.collection.tasks.find((task) => (
+    task.status === 'collecting'
+    || task.status === 'probing'
+    || task.status === 'needs_attention'
+  )), [snapshot.collection.tasks]);
+
+  async function run(action: () => Promise<void>): Promise<void> {
+    if (busy) return;
+    setBusy(true);
+    setMessage('');
+    try {
+      await action();
+      await onChanged();
+    } catch (reason) {
+      setMessage(reason instanceof Error ? reason.message : '操作失败');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function chooseCurrentTab(): Promise<void> {
+    await run(async () => {
+      const selected = await api.selectCurrentMirrorTab();
+      setSelectedTab(selected);
+    });
+  }
+
+  async function createAndStart(): Promise<void> {
+    await run(async () => {
+      if (!project) throw new Error('请先创建并选择项目');
+      if (!selectedTab) throw new Error('请先选择当前 Semrush 镜像标签页');
+      const taskId = await api.createCollection({
+        projectId: project.id,
+        targetDomainsText: targets,
+        maxRows,
+        maxPages,
+      });
+      await api.startCollection(taskId, selectedTab.tabId);
+    });
+  }
+
+  return (
+    <section className="page page--collection" aria-labelledby="collection-title">
+      <header className="masthead">
+        <div>
+          <span className="eyebrow">Semrush capture</span>
+          <h1 id="collection-title">外链采集</h1>
+        </div>
+        <span className={`run-state ${snapshot.collection.running ? 'is-live' : ''}`}>
+          <i />{snapshot.collection.running ? '采集中' : '已暂停'}
+        </span>
+      </header>
+
+      <div className="project-strip">
+        <span>当前项目</span>
+        <strong>{project?.name ?? '未选择'}</strong>
+      </div>
+      <p className="section-note">
+        手动登录 Semrush 官方站或镜像站。插件只控制你明确选择的标签页。
+        发布不会在采集完成后自动启动。
+      </p>
+
+      <div className="mirror-card">
+        <div>
+          <span className="eyebrow">工作标签页</span>
+          <strong>{selectedTab?.title ?? '尚未选择'}</strong>
+          <small>{selectedTab?.origin ?? '支持 HTTP / HTTPS 镜像站'}</small>
+        </div>
+        <button
+          className="button button--ghost"
+          type="button"
+          disabled={busy}
+          onClick={() => void chooseCurrentTab()}
+        >
+          选择当前标签页
+        </button>
+      </div>
+
+      <form className="stack-form collection-form" onSubmit={(event) => {
+        event.preventDefault();
+        void createAndStart();
+      }}>
+        <label>目标域名
+          <textarea
+            value={targets}
+            onChange={(event) => setTargets(event.target.value)}
+            placeholder={'每行一个域名\nexample.com\ncompetitor.example'}
+          />
+        </label>
+        <div className="field-pair">
+          <label>最多行数
+            <input
+              type="number"
+              min="1"
+              value={maxRows}
+              onChange={(event) => setMaxRows(Number(event.target.value))}
+            />
+          </label>
+          <label>最多页数
+            <input
+              type="number"
+              min="1"
+              value={maxPages}
+              onChange={(event) => setMaxPages(Number(event.target.value))}
+            />
+          </label>
+        </div>
+        <button
+          className="button button--primary"
+          type="submit"
+          disabled={busy || !project}
+        >
+          {busy ? '处理中…' : '开始采集'}
+        </button>
+        {message && <p className="action-feedback action-feedback--error" role="alert">{message}</p>}
+      </form>
+
+      {selectedTab && (
+        <div className="locator-strip" aria-label="镜像元素定位">
+          <span>自动定位失败时：</span>
+          {(['search', 'submit', 'next'] as const).map((kind) => (
+            <button
+              type="button"
+              key={kind}
+              onClick={() => void run(
+                () => api.pickMirrorLocator(selectedTab.tabId, kind),
+              )}
+            >
+              {kind === 'search' ? '选搜索框' : kind === 'submit' ? '选查询按钮' : '选下一页'}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div className="section-heading">
+        <h2>采集任务</h2>
+        <span>{snapshot.collection.tasks.length}</span>
+      </div>
+      <div className="task-list">
+        {snapshot.collection.tasks.length === 0 && (
+          <p className="empty-copy">尚无采集任务。</p>
+        )}
+        {snapshot.collection.tasks.map((task) => {
+          const currentTarget = task.targetDomains[task.currentTargetIndex] ?? '—';
+          return (
+            <article className="task-row" key={task.id}>
+              <div className="task-row__head">
+                <strong>{currentTarget}</strong>
+                <span data-status={task.status}>{STATUS_LABELS[task.status]}</span>
+              </div>
+              <p>
+                第 {task.currentPage} 页 · 捕获 {task.capturedCount} ·
+                过滤 {task.filteredCount} · 符合 {task.eligibleCount}
+              </p>
+              {task.pauseReason && <small>{task.pauseReason}</small>}
+              <div className="inline-actions">
+                {task.status === 'draft' && selectedTab && (
+                  <button type="button" onClick={() => void run(
+                    () => api.startCollection(task.id, selectedTab.tabId),
+                  )}>开始</button>
+                )}
+                {(task.status === 'collecting' || task.status === 'probing') && (
+                  <button type="button" onClick={() => void run(
+                    () => api.pauseCollection(task.id),
+                  )}>暂停</button>
+                )}
+                {(task.status === 'paused' || task.status === 'needs_attention') && (
+                  <button type="button" onClick={() => void run(
+                    () => api.resumeCollection(task.id, selectedTab?.tabId),
+                  )}>
+                    {task.status === 'needs_attention' ? '重新选择并恢复' : '继续'}
+                  </button>
+                )}
+                {!['completed', 'stopped', 'failed'].includes(task.status) && (
+                  <button type="button" onClick={() => void run(
+                    () => api.stopCollection(task.id),
+                  )}>停止</button>
+                )}
+              </div>
+            </article>
+          );
+        })}
+      </div>
+      {activeTask?.status === 'needs_attention' && (
+        <aside className="attention-note">
+          “需要处理”表示镜像标签页、登录状态或页面元素定位需要人工恢复。
+        </aside>
+      )}
+      <p className="quiet-metric">
+        发布待处理 <span>{snapshot.publishing.metrics.pending.toLocaleString()}</span>
+      </p>
+    </section>
+  );
+}

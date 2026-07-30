@@ -31,7 +31,7 @@ export function ProjectForm({
   return (
     <form className="stack-form" onSubmit={(event) => {
       event.preventDefault();
-      void onSave(draft);
+      void onSave({ ...draft, discoveryProvider: 'semrush' });
     }}>
       <label>项目名称<input value={draft.name} onChange={(e) => update('name', e.target.value)} /></label>
       <label>推广网站<input type="url" value={draft.siteUrl} onChange={(e) => update('siteUrl', e.target.value)} /></label>
@@ -68,10 +68,45 @@ export function ProjectForm({
       </div>
       <label>AI Base URL<input type="url" value={draft.apiBaseUrl} onChange={(e) => update('apiBaseUrl', e.target.value)} /></label>
       <label>外链数据源
-        <select value={draft.discoveryProvider} onChange={(e) => update('discoveryProvider', e.target.value as ProjectConfig['discoveryProvider'])}>
-          <option value="ahrefs">Ahrefs</option>
-          <option value="semrush">Semrush</option>
+        <select value="semrush" disabled>
+          <option value="semrush">Semrush（首版固定）</option>
         </select>
+      </label>
+      <div className="field-pair">
+        <label>默认采集行数
+          <input
+            type="number"
+            min="1"
+            value={draft.collectionMaxRows}
+            onChange={(e) => update('collectionMaxRows', Number(e.target.value))}
+          />
+        </label>
+        <label>默认采集页数
+          <input
+            type="number"
+            min="1"
+            value={draft.collectionMaxPages}
+            onChange={(e) => update('collectionMaxPages', Number(e.target.value))}
+          />
+        </label>
+      </div>
+      <label className="checkbox-line">
+        <input
+          type="checkbox"
+          checked={draft.allowBodyLinkFallback}
+          onChange={(e) => update('allowBodyLinkFallback', e.target.checked)}
+        />
+        无网站字段时，允许在评论正文中加入一个链接
+      </label>
+      <label>额外垃圾域名关键词
+        <textarea
+          value={draft.extraSpamDomainTokens.join('\n')}
+          onChange={(e) => update(
+            'extraSpamDomainTokens',
+            e.target.value.split(/\s+/).filter(Boolean),
+          )}
+          placeholder="每行一个关键词"
+        />
       </label>
       <label>发布模式
         <select value={draft.publishMode} onChange={(e) => update('publishMode', e.target.value as ProjectConfig['publishMode'])}>

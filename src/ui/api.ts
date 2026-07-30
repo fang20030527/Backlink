@@ -67,6 +67,9 @@ export interface UiApi {
     kind: MirrorLocatorKind,
   ): Promise<void>;
   queueLibraryRecords(ids: string[]): Promise<number>;
+  reprobeLibraryRecords(ids: string[]): Promise<number>;
+  resetMirrorProfile(origin: string): Promise<void>;
+  selectCurrentMirrorTab(): Promise<MirrorTabSummary>;
   startPublishing(): Promise<void>;
   pausePublishing(): Promise<void>;
   pause(): Promise<void>;
@@ -138,12 +141,21 @@ export function createRuntimeUiApi(
       const { downloadLocalExcel } = await import('../local/excel-export');
       await downloadLocalExcel(database);
     });
+  const selectMirrorTab = async (tabId: number): Promise<MirrorTabSummary> => {
+    await grantMirrorOrigin(tabId);
+    return send('selectMirrorTab', { tabId });
+  };
   return {
     getSnapshot: () => send('getSnapshot'),
     createCollection: (input) => send('createCollection', input),
-    selectMirrorTab: async (tabId) => {
-      await grantMirrorOrigin(tabId);
-      return send('selectMirrorTab', { tabId });
+    selectMirrorTab,
+    selectCurrentMirrorTab: async () => {
+      const tab = (await chrome.tabs.query({
+        active: true,
+        currentWindow: true,
+      }))[0];
+      if (tab?.id === undefined) throw new Error('找不到当前标签页');
+      return selectMirrorTab(tab.id);
     },
     startCollection: (taskId, tabId) => send('startCollection', {
       taskId,
@@ -160,6 +172,8 @@ export function createRuntimeUiApi(
       kind,
     }),
     queueLibraryRecords: (ids) => send('queueLibraryRecords', { ids }),
+    reprobeLibraryRecords: (ids) => send('reprobeLibraryRecords', { ids }),
+    resetMirrorProfile: (origin) => send('resetMirrorProfile', { origin }),
     startPublishing: async () => {
       await requireOrigins(['http://*/*', 'https://*/*']);
       await send('startPublishing');

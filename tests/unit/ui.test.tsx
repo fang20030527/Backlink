@@ -20,8 +20,60 @@ const snapshot: UiSnapshot = {
     collectionTasks: 2,
     library: 8,
   },
-  collection: { running: false, tasks: [], selectedTab: null },
-  library: { records: [], defaultState: 'eligible' },
+  collection: {
+    running: false,
+    tasks: [{
+      id: 'collection-1',
+      projectId: 'project-1',
+      provider: 'semrush',
+      targetDomains: ['one.example', 'two.example'],
+      currentTargetIndex: 0,
+      currentPage: 2,
+      workOrigin: 'https://mirror.example',
+      maxRows: 100,
+      maxPages: 5,
+      status: 'completed',
+      resumeStatus: '',
+      pauseReason: '',
+      capturedCount: 8,
+      filteredCount: 4,
+      eligibleCount: 1,
+      consecutiveEmptyPages: 0,
+      createdAt: '2026-07-30T00:00:00.000Z',
+      updatedAt: '2026-07-30T00:10:00.000Z',
+    }],
+    selectedTab: null,
+    locatorHealth: null,
+  },
+  library: {
+    defaultState: 'eligible',
+    records: [{
+      id: 'library-1',
+      collectionTaskId: 'collection-1',
+      projectId: 'project-1',
+      targetDomain: 'one.example',
+      sourceUrl: 'https://blog.example/blog/guide/',
+      sourceDomain: 'blog.example',
+      linkType: 'text',
+      activityStatus: 'active',
+      newLostStatus: 'new',
+      authorityScore: 18,
+      followType: 'nofollow',
+      rawMetrics: {},
+      sourceIndex: 0,
+      urlScore: 6,
+      state: 'eligible',
+      filterReason: '',
+      dedupeWinnerId: '',
+      pageTitle: 'Guide',
+      commentAdapter: 'wordpress',
+      latestCommentAt: '2026-01-20T00:00:00.000Z',
+      linkPlacement: 'website_field',
+      probedAt: '2026-07-30T00:09:00.000Z',
+      createdAt: '2026-07-30T00:00:00.000Z',
+      updatedAt: '2026-07-30T00:10:00.000Z',
+    }],
+  },
   publishing: {
     running: true,
     rows: [],
@@ -92,12 +144,19 @@ function fakeApi(): UiApi {
       origin: 'https://mirror.example',
       title: 'Mirror',
     }),
+    selectCurrentMirrorTab: vi.fn().mockResolvedValue({
+      tabId: 42,
+      origin: 'https://mirror.example',
+      title: 'Mirror',
+    }),
     startCollection: vi.fn().mockResolvedValue(undefined),
     pauseCollection: vi.fn().mockResolvedValue(undefined),
     resumeCollection: vi.fn().mockResolvedValue(undefined),
     stopCollection: vi.fn().mockResolvedValue(undefined),
     pickMirrorLocator: vi.fn().mockResolvedValue(undefined),
     queueLibraryRecords: vi.fn().mockResolvedValue(1),
+    reprobeLibraryRecords: vi.fn().mockResolvedValue(1),
+    resetMirrorProfile: vi.fn().mockResolvedValue(undefined),
     startPublishing: vi.fn().mockResolvedValue(undefined),
     pausePublishing: vi.fn().mockResolvedValue(undefined),
     pause: vi.fn().mockResolvedValue(undefined),
@@ -116,6 +175,47 @@ function fakeApi(): UiApi {
 }
 
 describe('Side Panel workflow', () => {
+  it('shows five independent primary entries', async () => {
+    render(<App api={fakeApi()} />);
+
+    await screen.findByRole('heading', { name: '外链采集' });
+    for (const name of ['采集', '外链库', '发布', '项目', '设置']) {
+      expect(screen.getByRole('button', { name }))
+        .toBeVisible();
+    }
+    expect(screen.queryByRole('button', { name: '运行' }))
+      .not.toBeInTheDocument();
+  });
+
+  it('creates a multi-domain task from the selected tab', async () => {
+    const api = fakeApi();
+    render(<App api={api} />);
+    fireEvent.change(await screen.findByLabelText('目标域名'), {
+      target: { value: 'one.example\ntwo.example' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '选择当前标签页' }));
+    await waitFor(() => expect(api.selectCurrentMirrorTab).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole('button', { name: '开始采集' }));
+
+    await waitFor(() => expect(api.createCollection).toHaveBeenCalledWith(
+      expect.objectContaining({
+        targetDomainsText: 'one.example\ntwo.example',
+      }),
+    ));
+    expect(api.startCollection).toHaveBeenCalledWith('task-1', 42);
+  });
+
+  it('queues only checked eligible library rows', async () => {
+    const api = fakeApi();
+    render(<App api={api} />);
+    fireEvent.click(await screen.findByRole('button', { name: '外链库' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /blog\.example/ }));
+    fireEvent.click(screen.getByRole('button', { name: '加入发布队列' }));
+
+    await waitFor(() => expect(api.queueLibraryRecords)
+      .toHaveBeenCalledWith(['library-1']));
+  });
+
   it('keeps settings usable when a previous background returns a legacy snapshot', async () => {
     const api = fakeApi();
     const {
@@ -233,25 +333,27 @@ describe('Side Panel workflow', () => {
     fireEvent.click(screen.getByRole('button', { name: '保存项目' }));
 
     await waitFor(() => expect(api.getSnapshot).toHaveBeenCalledTimes(2));
-    fireEvent.click(screen.getByRole('button', { name: '运行' }));
+    fireEvent.click(screen.getByRole('button', { name: '采集' }));
     expect(screen.getByText('Updated Games')).toBeVisible();
   });
 
-  it('shows queue metrics and pauses a running workflow', async () => {
+  it('shows queue metrics and pauses publishing independently', async () => {
     const api = fakeApi();
     render(<App api={api} />);
 
     expect(await screen.findByText('1,284')).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: '暂停' }));
+    fireEvent.click(screen.getByRole('button', { name: /^发布/ }));
+    fireEvent.click(screen.getByRole('button', { name: '暂停发布' }));
 
-    await waitFor(() => expect(api.pause).toHaveBeenCalledOnce());
+    await waitFor(() => expect(api.pausePublishing).toHaveBeenCalledOnce());
   });
 
   it('edits an audit comment and fills the page without a submit action', async () => {
     const api = fakeApi();
     render(<App api={api} />);
     await screen.findByText('1,284');
-    fireEvent.click(screen.getByRole('button', { name: /^审核/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^发布/ }));
+    fireEvent.click(screen.getByRole('tab', { name: /待审核/ }));
 
     const textbox = screen.getByRole('textbox', { name: '评论内容' });
     fireEvent.change(textbox, { target: { value: 'Edited relevant comment.' } });

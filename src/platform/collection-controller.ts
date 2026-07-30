@@ -21,6 +21,12 @@ export interface CollectionSnapshot {
   running: boolean;
   tasks: CollectionTask[];
   selectedTab: MirrorTabSummary | null;
+  locatorHealth: {
+    origin: string;
+    search: boolean;
+    submit: boolean;
+    next: boolean;
+  } | null;
 }
 
 export interface LibrarySnapshot {
@@ -85,6 +91,9 @@ export class CollectionController {
         ? await this.options.collection.list(projectId)
         : [],
       selectedTab: this.selectedTab,
+      locatorHealth: this.selectedTab
+        ? await this.locatorHealth(this.selectedTab.origin)
+        : null,
     };
   }
 
@@ -94,6 +103,26 @@ export class CollectionController {
         ? await this.options.collection.libraryRecords(projectId)
         : [],
       defaultState: 'eligible',
+    };
+  }
+
+  reprobeLibraryRecords(ids: string[]): Promise<number> {
+    return this.options.collection.reprobeLibraryRecords(ids);
+  }
+
+  resetMirrorProfile(origin: string): Promise<void> {
+    return this.options.mirror.resetProfile(origin);
+  }
+
+  private async locatorHealth(origin: string): Promise<NonNullable<
+    CollectionSnapshot['locatorHealth']
+  >> {
+    const profile = await this.options.mirror.profile(origin);
+    return {
+      origin,
+      search: Boolean(profile?.searchInputLocator),
+      submit: Boolean(profile?.submitLocator),
+      next: Boolean(profile?.nextPageLocator),
     };
   }
 }

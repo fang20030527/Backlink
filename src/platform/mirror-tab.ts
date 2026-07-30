@@ -217,6 +217,14 @@ export class ChromeMirrorTabDriver {
     }
   }
 
+  profile(origin: string): Promise<MirrorProfile | null> {
+    return this.profiles.get(origin);
+  }
+
+  resetProfile(origin: string): Promise<void> {
+    return this.profiles.clear(origin);
+  }
+
   private async ensureProfile(
     tabId: number,
     origin: string,

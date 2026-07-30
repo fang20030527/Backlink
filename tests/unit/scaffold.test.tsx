@@ -16,7 +16,12 @@ const emptySnapshot: UiSnapshot = {
     collectionTasks: 0,
     library: 0,
   },
-  collection: { running: false, tasks: [], selectedTab: null },
+  collection: {
+    running: false,
+    tasks: [],
+    selectedTab: null,
+    locatorHealth: null,
+  },
   library: { records: [], defaultState: 'eligible' },
   publishing: {
     running: false,
@@ -41,14 +46,16 @@ const emptySnapshot: UiSnapshot = {
 };
 
 describe('Side Panel shell', () => {
-  it('shows the four primary destinations after loading extension state', async () => {
+  it('shows the five independent primary destinations after loading', async () => {
     const api = {
       getSnapshot: async () => emptySnapshot,
     } as UiApi;
     render(<App api={api} />);
 
-    for (const label of ['运行', '审核', '项目', '设置']) {
+    for (const label of ['采集', '外链库', '发布', '项目', '设置']) {
       expect(await screen.findByRole('button', { name: label })).toBeInTheDocument();
     }
+    expect(screen.queryByRole('button', { name: '运行' }))
+      .not.toBeInTheDocument();
   });
 });

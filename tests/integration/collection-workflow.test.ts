@@ -157,6 +157,8 @@ async function harness(input?: {
         && message.sessionId === session.sessionId,
       );
     }),
+    profile: vi.fn().mockResolvedValue(null),
+    resetProfile: vi.fn().mockResolvedValue(undefined),
   };
   async function emit(json: unknown) {
     const session = await sessions.get();

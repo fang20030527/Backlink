@@ -1,19 +1,26 @@
 import { useCallback, useEffect, useState } from 'react';
 import { createRuntimeUiApi, type UiApi, type UiSnapshot } from './api';
-import { AuditPage } from './pages/AuditPage';
 import { ConnectionRecovery } from './components/ConnectionRecovery';
+import { CollectionPage } from './pages/CollectionPage';
+import { LibraryPage } from './pages/LibraryPage';
 import { ProjectsPage } from './pages/ProjectsPage';
-import { RunPage } from './pages/RunPage';
+import { PublishingPage } from './pages/PublishingPage';
 import { SettingsPage } from './pages/SettingsPage';
 
-type TabId = 'run' | 'audit' | 'projects' | 'settings';
+type TabId =
+  | 'collection'
+  | 'library'
+  | 'publishing'
+  | 'projects'
+  | 'settings';
 
-const tabs: Array<{ id: TabId; label: string; mark: string }> = [
-  { id: 'run', label: '运行', mark: '01' },
-  { id: 'audit', label: '审核', mark: '02' },
-  { id: 'projects', label: '项目', mark: '03' },
-  { id: 'settings', label: '设置', mark: '04' },
-];
+const tabs = [
+  { id: 'collection', label: '采集', mark: '01' },
+  { id: 'library', label: '外链库', mark: '02' },
+  { id: 'publishing', label: '发布', mark: '03' },
+  { id: 'projects', label: '项目', mark: '04' },
+  { id: 'settings', label: '设置', mark: '05' },
+] satisfies Array<{ id: TabId; label: string; mark: string }>;
 
 function normalizeSnapshot(snapshot: UiSnapshot): UiSnapshot {
   const storageModeSupported = snapshot.storageModeSupported
@@ -31,6 +38,25 @@ function normalizeSnapshot(snapshot: UiSnapshot): UiSnapshot {
       collectionTasks: 0,
       library: 0,
     },
+    collection: snapshot.collection ?? {
+      running: false,
+      tasks: [],
+      selectedTab: null,
+      locatorHealth: null,
+    },
+    library: snapshot.library ?? {
+      records: [],
+      defaultState: 'eligible',
+    },
+    publishing: snapshot.publishing ?? {
+      running: snapshot.running ?? false,
+      rows: [],
+      currentTask: snapshot.currentTask ?? null,
+      metrics: {
+        ...snapshot.metrics,
+        linkRemoved: 0,
+      },
+    },
     settings: {
       ...snapshot.settings,
       storageMode,
@@ -39,7 +65,7 @@ function normalizeSnapshot(snapshot: UiSnapshot): UiSnapshot {
 }
 
 export function App({ api = createRuntimeUiApi() }: { api?: UiApi }) {
-  const [active, setActive] = useState<TabId>('run');
+  const [active, setActive] = useState<TabId>('collection');
   const [snapshot, setSnapshot] = useState<UiSnapshot | null>(null);
   const [error, setError] = useState('');
 
@@ -82,14 +108,27 @@ export function App({ api = createRuntimeUiApi() }: { api?: UiApi }) {
     ?? false
   );
   const page = {
-    run: (
-      <RunPage
+    collection: (
+      <CollectionPage
         api={api}
         snapshot={snapshot}
-        onRunningChange={(running) => setSnapshot({ ...snapshot, running })}
+        onChanged={async () => { await refreshSnapshot(); }}
       />
     ),
-    audit: <AuditPage api={api} snapshot={snapshot} />,
+    library: (
+      <LibraryPage
+        api={api}
+        snapshot={snapshot}
+        onChanged={async () => { await refreshSnapshot(); }}
+      />
+    ),
+    publishing: (
+      <PublishingPage
+        api={api}
+        snapshot={snapshot}
+        onChanged={async () => { await refreshSnapshot(); }}
+      />
+    ),
     projects: (
       <ProjectsPage
         api={api}
@@ -139,18 +178,19 @@ export function App({ api = createRuntimeUiApi() }: { api?: UiApi }) {
       </div>
       <nav className="bottom-nav" aria-label="主导航">
         {tabs.map((tab) => {
-          const auditCount = tab.id === 'audit' && snapshot.audits.length > 0
+          const auditCount = tab.id === 'publishing' && snapshot.audits.length > 0
             ? ` ${snapshot.audits.length}`
             : '';
           return (
             <button
               type="button"
               key={tab.id}
-              aria-label={`${tab.label}${auditCount}`}
+              aria-label={tab.label}
               aria-current={active === tab.id ? 'page' : undefined}
               onClick={() => setActive(tab.id)}
             >
-              <span>{tab.mark}</span>{tab.label}{auditCount}
+              <span>{tab.mark}</span>{tab.label}
+              {auditCount && <span aria-hidden="true">{auditCount}</span>}
             </button>
           );
         })}

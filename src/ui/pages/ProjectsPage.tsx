@@ -19,7 +19,7 @@ function newProject(): ProjectConfig {
     apiBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
     publishMode: 'manual',
     allowlistedDomains: [],
-    discoveryProvider: 'ahrefs',
+    discoveryProvider: 'semrush',
     perDomainDelayMs: 60_000,
     globalDelayMs: 10_000,
     collectionMaxRows: 1_000,
