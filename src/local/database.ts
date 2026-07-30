@@ -3,25 +3,46 @@ import type {
   DiscoveredDomainRow,
   PublishedLogRow,
 } from '../core/models';
+import type {
+  BacklinkLibraryRecord,
+  CollectionTask,
+} from '../collection/models';
 
 export const LOCAL_DATABASE_NAME = 'blog-comment-backlink-workflow';
-export const LOCAL_DATABASE_VERSION = 1;
+export const LOCAL_DATABASE_VERSION = 2;
 export const LOCAL_STORE_NAMES = {
   queue: 'backlink_queue',
   published: 'published_log',
   domains: 'discovered_domains',
+  collectionTasks: 'collection_tasks',
+  library: 'backlink_library',
 } as const;
 
 export interface LocalDataSnapshot {
   queue: BacklinkQueueRow[];
   published: PublishedLogRow[];
   domains: DiscoveredDomainRow[];
+  collectionTasks: CollectionTask[];
+  library: BacklinkLibraryRecord[];
 }
 
 export interface LocalDataSummary {
   queue: number;
   published: number;
   domains: number;
+  collectionTasks: number;
+  library: number;
+}
+
+export function normalizeLocalQueueRow(
+  row: BacklinkQueueRow,
+): BacklinkQueueRow {
+  return {
+    ...row,
+    libraryRecordId: row.libraryRecordId ?? '',
+    collectionTaskId: row.collectionTaskId ?? '',
+    linkPlacement: row.linkPlacement ?? '',
+  };
 }
 
 function localStorageError(
@@ -147,11 +168,17 @@ export class LocalDatabase {
     const domains = requestResult<unknown[]>(
       transaction.objectStore(LOCAL_STORE_NAMES.domains).getAll(),
     );
+    const collectionTasks = requestResult<unknown[]>(
+      transaction.objectStore(LOCAL_STORE_NAMES.collectionTasks).getAll(),
+    );
+    const library = requestResult<unknown[]>(
+      transaction.objectStore(LOCAL_STORE_NAMES.library).getAll(),
+    );
     const snapshot = {
       queue: validateRows<BacklinkQueueRow>(
         LOCAL_STORE_NAMES.queue,
         await queue,
-      ),
+      ).map(normalizeLocalQueueRow),
       published: validateRows<PublishedLogRow>(
         LOCAL_STORE_NAMES.published,
         await published,
@@ -159,6 +186,14 @@ export class LocalDatabase {
       domains: validateRows<DiscoveredDomainRow>(
         LOCAL_STORE_NAMES.domains,
         await domains,
+      ),
+      collectionTasks: validateRows<CollectionTask>(
+        LOCAL_STORE_NAMES.collectionTasks,
+        await collectionTasks,
+      ),
+      library: validateRows<BacklinkLibraryRecord>(
+        LOCAL_STORE_NAMES.library,
+        await library,
       ),
     };
     await done;
@@ -171,6 +206,8 @@ export class LocalDatabase {
       queue: snapshot.queue.length,
       published: snapshot.published.length,
       domains: snapshot.domains.length,
+      collectionTasks: snapshot.collectionTasks.length,
+      library: snapshot.library.length,
     };
   }
 }

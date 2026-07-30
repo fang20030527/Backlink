@@ -5,7 +5,12 @@ import type {
   DiscoveredDomainRow,
   PublishedLogRow,
 } from '../../src/core/models';
+import type {
+  BacklinkLibraryRecord,
+  CollectionTask,
+} from '../../src/collection/models';
 import {
+  LOCAL_DATABASE_NAME,
   LocalDatabase,
   transactionComplete,
 } from '../../src/local/database';
@@ -56,13 +61,61 @@ const domain: DiscoveredDomainRow = {
   updatedAt: '2026-07-30T01:00:00.000Z',
 };
 
+const collectionTask: CollectionTask = {
+  id: 'collection-1',
+  projectId: 'project-1',
+  provider: 'semrush',
+  targetDomains: ['target.example'],
+  currentTargetIndex: 0,
+  currentPage: 1,
+  workOrigin: 'https://mirror.example',
+  maxRows: 100,
+  maxPages: 5,
+  status: 'paused',
+  resumeStatus: 'collecting',
+  pauseReason: 'user_paused',
+  capturedCount: 2,
+  filteredCount: 1,
+  eligibleCount: 0,
+  consecutiveEmptyPages: 0,
+  createdAt: '2026-07-30T00:00:00.000Z',
+  updatedAt: '2026-07-30T00:01:00.000Z',
+};
+
+const libraryRow: BacklinkLibraryRecord = {
+  id: 'library-1',
+  collectionTaskId: collectionTask.id,
+  projectId: collectionTask.projectId,
+  targetDomain: 'target.example',
+  sourceUrl: 'https://blog.example/blog/guide/',
+  sourceDomain: 'blog.example',
+  linkType: 'text',
+  activityStatus: 'active',
+  newLostStatus: 'new',
+  authorityScore: 18,
+  followType: 'nofollow',
+  rawMetrics: { anchor: 'Guide' },
+  sourceIndex: 0,
+  urlScore: 6,
+  state: 'awaiting_probe',
+  filterReason: '',
+  dedupeWinnerId: '',
+  pageTitle: '',
+  commentAdapter: '',
+  latestCommentAt: '',
+  linkPlacement: '',
+  probedAt: '',
+  createdAt: '2026-07-30T00:00:00.000Z',
+  updatedAt: '2026-07-30T00:01:00.000Z',
+};
+
 function localStores() {
   const database = new LocalDatabase(new IDBFactory());
   return { database, stores: createLocalWorkflowStores(database) };
 }
 
 describe('local IndexedDB storage', () => {
-  it('creates the three workflow stores and verifies read/write access', async () => {
+  it('creates all five workflow stores and verifies read/write access', async () => {
     const database = new LocalDatabase(new IDBFactory());
 
     await expect(database.verify()).resolves.toBeUndefined();
@@ -70,7 +123,42 @@ describe('local IndexedDB storage', () => {
       queue: [],
       published: [],
       domains: [],
+      collectionTasks: [],
+      library: [],
     });
+  });
+
+  it('upgrades v1 without deleting publishing data', async () => {
+    const factory = new IDBFactory();
+    const request = factory.open(LOCAL_DATABASE_NAME, 1);
+    request.onupgradeneeded = () => {
+      for (const name of [
+        'backlink_queue',
+        'published_log',
+        'discovered_domains',
+      ]) {
+        request.result.createObjectStore(name, { keyPath: 'id' });
+      }
+      request.transaction?.objectStore('backlink_queue').put({
+        ...pending,
+        libraryRecordId: undefined,
+        collectionTaskId: undefined,
+        linkPlacement: undefined,
+      });
+    };
+    await new Promise<void>((resolve, reject) => {
+      request.onsuccess = () => {
+        request.result.close();
+        resolve();
+      };
+      request.onerror = () => reject(request.error);
+    });
+
+    const snapshot = await new LocalDatabase(factory).snapshot();
+
+    expect(snapshot.queue).toEqual([pending]);
+    expect(snapshot.collectionTasks).toEqual([]);
+    expect(snapshot.library).toEqual([]);
   });
 
   it('persists unique queue, log, and domain rows', async () => {
@@ -84,7 +172,24 @@ describe('local IndexedDB storage', () => {
       queue: [pending],
       published: [published],
       domains: [domain],
+      collectionTasks: [],
+      library: [],
     });
+  });
+
+  it('saves and reads collection tasks and library records', async () => {
+    const { stores } = localStores();
+
+    await stores.collectionTasks.save(collectionTask);
+    await stores.library.upsert([libraryRow]);
+
+    await expect(stores.collectionTasks.get(collectionTask.id))
+      .resolves.toEqual(collectionTask);
+    await expect(stores.collectionTasks.list(collectionTask.projectId))
+      .resolves.toEqual([collectionTask]);
+    await expect(stores.library.get(libraryRow.id)).resolves.toEqual(libraryRow);
+    await expect(stores.library.list(collectionTask.projectId))
+      .resolves.toEqual([libraryRow]);
   });
 
   it('claims a queue row once while its lease is active', async () => {

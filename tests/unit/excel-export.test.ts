@@ -6,6 +6,10 @@ import type {
   DiscoveredDomainRow,
   PublishedLogRow,
 } from '../../src/core/models';
+import type {
+  BacklinkLibraryRecord,
+  CollectionTask,
+} from '../../src/collection/models';
 import { LocalDatabase } from '../../src/local/database';
 import {
   buildLocalExcelExport,
@@ -57,13 +61,63 @@ const domainRow: DiscoveredDomainRow = {
   updatedAt: '2026-07-30T08:02:00.000Z',
 };
 
+const collectionTask: CollectionTask = {
+  id: 'collection-1',
+  projectId: queueRow.projectId,
+  provider: 'semrush',
+  targetDomains: ['target.example'],
+  currentTargetIndex: 0,
+  currentPage: 1,
+  workOrigin: 'https://mirror.example',
+  maxRows: 100,
+  maxPages: 5,
+  status: 'completed',
+  resumeStatus: '',
+  pauseReason: '',
+  capturedCount: 1,
+  filteredCount: 0,
+  eligibleCount: 1,
+  consecutiveEmptyPages: 0,
+  createdAt: '2026-07-30T08:00:00.000Z',
+  updatedAt: '2026-07-30T08:02:00.000Z',
+};
+
+const libraryRow: BacklinkLibraryRecord = {
+  id: 'library-1',
+  collectionTaskId: collectionTask.id,
+  projectId: queueRow.projectId,
+  targetDomain: 'target.example',
+  sourceUrl: queueRow.url,
+  sourceDomain: queueRow.sourceDomain,
+  linkType: 'text',
+  activityStatus: 'active',
+  newLostStatus: 'new',
+  authorityScore: 18,
+  followType: 'nofollow',
+  rawMetrics: { last_seen: '2026-07-30', anchor: 'Guide' },
+  sourceIndex: 0,
+  urlScore: 6,
+  state: 'eligible',
+  filterReason: '',
+  dedupeWinnerId: '',
+  pageTitle: 'Guide',
+  commentAdapter: 'wordpress',
+  latestCommentAt: '2026-01-01T00:00:00.000Z',
+  linkPlacement: 'website_field',
+  probedAt: '2026-07-30T08:02:00.000Z',
+  createdAt: '2026-07-30T08:00:00.000Z',
+  updatedAt: '2026-07-30T08:02:00.000Z',
+};
+
 describe('local Excel export', () => {
-  it('generates the three Chinese worksheets with local data', async () => {
+  it('generates five Chinese worksheets with local data', async () => {
     const database = new LocalDatabase(new IDBFactory());
     const stores = createLocalWorkflowStores(database);
     await stores.queue.upsert([queueRow]);
     await stores.logs.append(publishedRow);
     await stores.domains.upsert([domainRow]);
+    await stores.collectionTasks.save(collectionTask);
+    await stores.library.upsert([libraryRow]);
 
     const result = await buildLocalExcelExport(
       database,
@@ -79,6 +133,8 @@ describe('local Excel export', () => {
       '外链任务',
       '发布记录',
       '发现域名',
+      '采集任务',
+      '外链库',
     ]);
     expect(workbook.getWorksheet('外链任务')?.getRow(1).values).toEqual([
       undefined,
@@ -93,6 +149,9 @@ describe('local Excel export', () => {
       '跳过原因',
       '认领实例',
       '认领到期时间',
+      '外链库记录ID',
+      '采集任务ID',
+      '链接位置',
       '创建时间',
       '更新时间',
     ]);
@@ -102,6 +161,14 @@ describe('local Excel export', () => {
       .toBe('A relevant comment.');
     expect(workbook.getWorksheet('发现域名')?.getCell('C2').value)
       .toBe('next.example');
+    expect(workbook.getWorksheet('采集任务')?.getCell('A2').value)
+      .toBe('collection-1');
+    expect(workbook.getWorksheet('外链库')?.getCell('A2').value)
+      .toBe('library-1');
+    expect(
+      (workbook.getWorksheet('外链库')?.getRow(2).values as unknown[]).join(' '),
+    )
+      .toContain('{"anchor":"Guide","last_seen":"2026-07-30"}');
   });
 
   it('keeps all worksheet headers when local data is empty', async () => {
@@ -111,7 +178,7 @@ describe('local Excel export', () => {
     const workbook = new ExcelJS.Workbook();
     await workbook.xlsx.load(result.bytes);
 
-    expect(workbook.worksheets).toHaveLength(3);
+    expect(workbook.worksheets).toHaveLength(5);
     for (const worksheet of workbook.worksheets) {
       expect(worksheet.rowCount).toBe(1);
     }

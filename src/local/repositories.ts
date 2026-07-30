@@ -5,6 +5,14 @@ import type {
   QueueStatus,
 } from '../core/models';
 import type {
+  BacklinkLibraryStore,
+  CollectionTaskStore,
+} from '../collection/contracts';
+import type {
+  BacklinkLibraryRecord,
+  CollectionTask,
+} from '../collection/models';
+import type {
   DiscoveredDomainStore,
   PublishedLogStore,
   QueueStore,
@@ -15,6 +23,7 @@ import { assertTransition } from '../workflow/transitions';
 import {
   LOCAL_STORE_NAMES,
   LocalDatabase,
+  normalizeLocalQueueRow,
   requestResult,
   transactionComplete,
   validateRows,
@@ -102,7 +111,7 @@ export class LocalQueueRepository implements QueueStore {
       async (store) => validateRows<BacklinkQueueRow>(
         LOCAL_STORE_NAMES.queue,
         await requestResult<unknown[]>(store.getAll()),
-      ),
+      ).map(normalizeLocalQueueRow),
     );
   }
 
@@ -118,7 +127,7 @@ export class LocalQueueRepository implements QueueStore {
         const rows = validateRows<BacklinkQueueRow>(
           LOCAL_STORE_NAMES.queue,
           await requestResult<unknown[]>(store.getAll()),
-        );
+        ).map(normalizeLocalQueueRow);
         const candidate = rows.find((row) => isQueueClaimable(row, now));
         if (!candidate) return null;
         const claimed: BacklinkQueueRow = {
@@ -157,19 +166,121 @@ export class LocalQueueRepository implements QueueStore {
           LOCAL_STORE_NAMES.queue,
           raw,
         );
-        if (current.status !== from) {
+        const normalizedCurrent = normalizeLocalQueueRow(current);
+        if (normalizedCurrent.status !== from) {
           throw new Error(
             `Queue row ${id} is not in expected state ${from}`,
           );
         }
         const next: BacklinkQueueRow = {
-          ...current,
+          ...normalizedCurrent,
           ...patch,
           status: to,
           updatedAt: now.toISOString(),
         };
         store.put(next);
         return next;
+      },
+    );
+  }
+}
+
+export class LocalCollectionTaskRepository
+implements CollectionTaskStore {
+  constructor(private readonly database: LocalDatabase) {}
+
+  async save(task: CollectionTask): Promise<void> {
+    await transact(
+      this.database,
+      LOCAL_STORE_NAMES.collectionTasks,
+      'readwrite',
+      async (store) => {
+        store.put(task);
+      },
+    );
+  }
+
+  async get(id: string): Promise<CollectionTask | null> {
+    return transact(
+      this.database,
+      LOCAL_STORE_NAMES.collectionTasks,
+      'readonly',
+      async (store) => {
+        const value = await requestResult<unknown>(store.get(id));
+        return value === undefined
+          ? null
+          : validateRow<CollectionTask>(
+            LOCAL_STORE_NAMES.collectionTasks,
+            value,
+          );
+      },
+    );
+  }
+
+  async list(projectId?: string): Promise<CollectionTask[]> {
+    return transact(
+      this.database,
+      LOCAL_STORE_NAMES.collectionTasks,
+      'readonly',
+      async (store) => {
+        const rows = validateRows<CollectionTask>(
+          LOCAL_STORE_NAMES.collectionTasks,
+          await requestResult<unknown[]>(store.getAll()),
+        );
+        return projectId
+          ? rows.filter((row) => row.projectId === projectId)
+          : rows;
+      },
+    );
+  }
+}
+
+export class LocalBacklinkLibraryRepository
+implements BacklinkLibraryStore {
+  constructor(private readonly database: LocalDatabase) {}
+
+  async upsert(rows: BacklinkLibraryRecord[]): Promise<void> {
+    const unique = new Map(rows.map((row) => [row.id, row]));
+    await transact(
+      this.database,
+      LOCAL_STORE_NAMES.library,
+      'readwrite',
+      async (store) => {
+        for (const row of unique.values()) store.put(row);
+      },
+    );
+  }
+
+  async get(id: string): Promise<BacklinkLibraryRecord | null> {
+    return transact(
+      this.database,
+      LOCAL_STORE_NAMES.library,
+      'readonly',
+      async (store) => {
+        const value = await requestResult<unknown>(store.get(id));
+        return value === undefined
+          ? null
+          : validateRow<BacklinkLibraryRecord>(
+            LOCAL_STORE_NAMES.library,
+            value,
+          );
+      },
+    );
+  }
+
+  async list(projectId?: string): Promise<BacklinkLibraryRecord[]> {
+    return transact(
+      this.database,
+      LOCAL_STORE_NAMES.library,
+      'readonly',
+      async (store) => {
+        const rows = validateRows<BacklinkLibraryRecord>(
+          LOCAL_STORE_NAMES.library,
+          await requestResult<unknown[]>(store.getAll()),
+        );
+        return projectId
+          ? rows.filter((row) => row.projectId === projectId)
+          : rows;
       },
     );
   }
@@ -280,12 +391,19 @@ implements DiscoveredDomainStore {
   }
 }
 
+export interface LocalWorkflowStores extends WorkflowStores {
+  collectionTasks: CollectionTaskStore;
+  library: BacklinkLibraryStore;
+}
+
 export function createLocalWorkflowStores(
   database: LocalDatabase,
-): WorkflowStores {
+): LocalWorkflowStores {
   return {
     queue: new LocalQueueRepository(database),
     logs: new LocalPublishedLogRepository(database),
     domains: new LocalDiscoveredDomainRepository(database),
+    collectionTasks: new LocalCollectionTaskRepository(database),
+    library: new LocalBacklinkLibraryRepository(database),
   };
 }

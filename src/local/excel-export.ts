@@ -17,6 +17,9 @@ const WORKSHEETS = [
       ['skipReason', '跳过原因'],
       ['claimedBy', '认领实例'],
       ['leaseUntil', '认领到期时间'],
+      ['libraryRecordId', '外链库记录ID'],
+      ['collectionTaskId', '采集任务ID'],
+      ['linkPlacement', '链接位置'],
       ['createdAt', '创建时间'],
       ['updatedAt', '更新时间'],
     ],
@@ -53,6 +56,60 @@ const WORKSHEETS = [
       ['updatedAt', '更新时间'],
     ],
   },
+  {
+    name: '采集任务',
+    source: 'collectionTasks',
+    columns: [
+      ['id', '采集任务ID'],
+      ['projectId', '项目ID'],
+      ['provider', '采集平台'],
+      ['targetDomains', '目标域名'],
+      ['currentTargetIndex', '当前目标序号'],
+      ['currentPage', '当前页'],
+      ['workOrigin', '工作站点'],
+      ['maxRows', '最大记录数'],
+      ['maxPages', '最大页数'],
+      ['status', '状态'],
+      ['resumeStatus', '恢复状态'],
+      ['pauseReason', '暂停原因'],
+      ['capturedCount', '采集数量'],
+      ['filteredCount', '过滤数量'],
+      ['eligibleCount', '符合条件数量'],
+      ['consecutiveEmptyPages', '连续空页数'],
+      ['createdAt', '创建时间'],
+      ['updatedAt', '更新时间'],
+    ],
+  },
+  {
+    name: '外链库',
+    source: 'library',
+    columns: [
+      ['id', '记录ID'],
+      ['collectionTaskId', '采集任务ID'],
+      ['projectId', '项目ID'],
+      ['targetDomain', '目标域名'],
+      ['sourceUrl', '来源网址'],
+      ['sourceDomain', '来源域名'],
+      ['linkType', '链接类型'],
+      ['activityStatus', '活跃状态'],
+      ['newLostStatus', '新建丢失状态'],
+      ['authorityScore', '权威评分'],
+      ['followType', 'Follow类型'],
+      ['rawMetrics', '原始指标'],
+      ['sourceIndex', '来源序号'],
+      ['urlScore', '网址评分'],
+      ['state', '状态'],
+      ['filterReason', '过滤原因'],
+      ['dedupeWinnerId', '去重胜出记录ID'],
+      ['pageTitle', '页面标题'],
+      ['commentAdapter', '评论适配器'],
+      ['latestCommentAt', '最新评论时间'],
+      ['linkPlacement', '链接位置'],
+      ['probedAt', '检测时间'],
+      ['createdAt', '创建时间'],
+      ['updatedAt', '更新时间'],
+    ],
+  },
 ] as const;
 
 function twoDigits(value: number): string {
@@ -69,11 +126,31 @@ export function localExcelFilename(now: Date): string {
   return `博客评论外链数据-${date}-${time}.xlsx`;
 }
 
+function stableJson(
+  value: Record<string, string | number | boolean | null>,
+): string {
+  return JSON.stringify(Object.fromEntries(
+    Object.entries(value).sort(([left], [right]) => left.localeCompare(right)),
+  ));
+}
+
+function exportValue(key: string, value: unknown): unknown {
+  if (key === 'targetDomains' && Array.isArray(value)) {
+    return JSON.stringify(value);
+  }
+  if (key === 'rawMetrics' && value && typeof value === 'object') {
+    return stableJson(
+      value as Record<string, string | number | boolean | null>,
+    );
+  }
+  return value ?? '';
+}
+
 function rowsFor(
   snapshot: LocalDataSnapshot,
   source: (typeof WORKSHEETS)[number]['source'],
-): Array<Record<string, string>> {
-  return snapshot[source] as unknown as Array<Record<string, string>>;
+): Array<Record<string, unknown>> {
+  return snapshot[source] as unknown as Array<Record<string, unknown>>;
 }
 
 function addWorksheet(
@@ -91,7 +168,10 @@ function addWorksheet(
   }));
   for (const row of rowsFor(snapshot, definition.source)) {
     worksheet.addRow(Object.fromEntries(
-      definition.columns.map(([key]) => [key, row[key] ?? '']),
+      definition.columns.map(([key]) => [
+        key,
+        exportValue(key, row[key]),
+      ]),
     ));
   }
   worksheet.views = [{ state: 'frozen', ySplit: 1 }];
