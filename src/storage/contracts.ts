@@ -5,6 +5,10 @@ import type {
   QueueStatus,
 } from '../core/models';
 import type { AppSettings } from '../platform/settings';
+import type {
+  BacklinkLibraryStore,
+  CollectionTaskStore,
+} from '../collection/contracts';
 
 export type QueueTransitionPatch = Partial<Pick<
   BacklinkQueueRow,
@@ -49,6 +53,8 @@ export interface WorkflowStores {
   queue: QueueStore;
   logs: PublishedLogStore;
   domains: DiscoveredDomainStore;
+  collectionTasks: CollectionTaskStore;
+  library: BacklinkLibraryStore;
 }
 
 export interface ResolvedWorkflowStores {

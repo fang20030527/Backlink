@@ -4,6 +4,14 @@ import type {
   PublishedLogRow,
   QueueStatus,
 } from '../core/models';
+import type {
+  BacklinkLibraryStore,
+  CollectionTaskStore,
+} from '../collection/contracts';
+import type {
+  BacklinkLibraryRecord,
+  CollectionTask,
+} from '../collection/models';
 import { assertTransition } from '../workflow/transitions';
 import type {
   DiscoveredDomainStore,
@@ -12,15 +20,19 @@ import type {
 } from '../storage/contracts';
 import {
   decodeDiscoveredDomain,
+  decodeCollectionTask,
+  decodeLibraryRow,
   decodeQueueRow,
   encodeDiscoveredDomain,
+  encodeCollectionTask,
+  encodeLibraryRow,
   encodePublishedLog,
   encodeQueueRow,
 } from './codecs';
 import type { SheetsApi } from './schema';
 
 const QUEUE_SHEET = 'backlink_queue';
-const QUEUE_WIDTH = 13;
+const QUEUE_WIDTH = 16;
 const DEFAULT_LEASE_MS = 5 * 60 * 1_000;
 
 function isLeaseExpired(row: BacklinkQueueRow, now: Date): boolean {
@@ -58,7 +70,7 @@ export class QueueRepository implements QueueStore {
       if (!existingIds.has(row.id)) {
         await this.api.appendValues(
           this.spreadsheetId,
-          `${QUEUE_SHEET}!A:M`,
+          `${QUEUE_SHEET}!A:P`,
           [encodeQueueRow(row)],
         );
         existingIds.add(row.id);
@@ -121,7 +133,7 @@ export class QueueRepository implements QueueStore {
   private async readIndexed(): Promise<IndexedQueueRow[]> {
     const rows = await this.api.readValues(
       this.spreadsheetId,
-      `${QUEUE_SHEET}!A2:M`,
+      `${QUEUE_SHEET}!A2:P`,
     );
     return rows
       .filter((cells) => cells.length > 0 && cells[0])
@@ -137,9 +149,125 @@ export class QueueRepository implements QueueStore {
   ): Promise<void> {
     await this.api.writeValues(
       this.spreadsheetId,
-      `${QUEUE_SHEET}!A${rowNumber}:M${rowNumber}`,
+      `${QUEUE_SHEET}!A${rowNumber}:P${rowNumber}`,
       [encodeQueueRow(row).slice(0, QUEUE_WIDTH)],
     );
+  }
+}
+
+export class CollectionTaskRepository implements CollectionTaskStore {
+  constructor(
+    private readonly api: SheetsApi,
+    private readonly spreadsheetId: string,
+  ) {}
+
+  async save(task: CollectionTask): Promise<void> {
+    const indexed = (await this.readIndexed())
+      .find(({ value }) => value.id === task.id);
+    if (indexed) {
+      await this.api.writeValues(
+        this.spreadsheetId,
+        `collection_tasks!A${indexed.rowNumber}:R${indexed.rowNumber}`,
+        [encodeCollectionTask(task)],
+      );
+      return;
+    }
+    await this.api.appendValues(
+      this.spreadsheetId,
+      'collection_tasks!A:R',
+      [encodeCollectionTask(task)],
+    );
+  }
+
+  async get(id: string): Promise<CollectionTask | null> {
+    return (await this.readIndexed())
+      .find(({ value }) => value.id === id)?.value ?? null;
+  }
+
+  async list(projectId?: string): Promise<CollectionTask[]> {
+    const rows = (await this.readIndexed()).map(({ value }) => value);
+    return projectId
+      ? rows.filter((row) => row.projectId === projectId)
+      : rows;
+  }
+
+  private async readIndexed(): Promise<Array<{
+    rowNumber: number;
+    value: CollectionTask;
+  }>> {
+    const rows = await this.api.readValues(
+      this.spreadsheetId,
+      'collection_tasks!A2:R',
+    );
+    return rows.flatMap((cells, index) => (
+      cells.length > 0 && cells[0]
+        ? [{
+          rowNumber: index + 2,
+          value: decodeCollectionTask(cells, index + 2),
+        }]
+        : []
+    ));
+  }
+}
+
+export class BacklinkLibraryRepository implements BacklinkLibraryStore {
+  constructor(
+    private readonly api: SheetsApi,
+    private readonly spreadsheetId: string,
+  ) {}
+
+  async upsert(rows: BacklinkLibraryRecord[]): Promise<void> {
+    const indexed = await this.readIndexed();
+    const rowNumbers = new Map(
+      indexed.map(({ rowNumber, value }) => [value.id, rowNumber]),
+    );
+    const unique = new Map(rows.map((row) => [row.id, row]));
+    for (const row of unique.values()) {
+      const rowNumber = rowNumbers.get(row.id);
+      if (rowNumber) {
+        await this.api.writeValues(
+          this.spreadsheetId,
+          `backlink_library!A${rowNumber}:X${rowNumber}`,
+          [encodeLibraryRow(row)],
+        );
+      } else {
+        await this.api.appendValues(
+          this.spreadsheetId,
+          'backlink_library!A:X',
+          [encodeLibraryRow(row)],
+        );
+      }
+    }
+  }
+
+  async get(id: string): Promise<BacklinkLibraryRecord | null> {
+    return (await this.readIndexed())
+      .find(({ value }) => value.id === id)?.value ?? null;
+  }
+
+  async list(projectId?: string): Promise<BacklinkLibraryRecord[]> {
+    const rows = (await this.readIndexed()).map(({ value }) => value);
+    return projectId
+      ? rows.filter((row) => row.projectId === projectId)
+      : rows;
+  }
+
+  private async readIndexed(): Promise<Array<{
+    rowNumber: number;
+    value: BacklinkLibraryRecord;
+  }>> {
+    const rows = await this.api.readValues(
+      this.spreadsheetId,
+      'backlink_library!A2:X',
+    );
+    return rows.flatMap((cells, index) => (
+      cells.length > 0 && cells[0]
+        ? [{
+          rowNumber: index + 2,
+          value: decodeLibraryRow(cells, index + 2),
+        }]
+        : []
+    ));
   }
 }
 

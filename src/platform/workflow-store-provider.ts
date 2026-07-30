@@ -1,6 +1,8 @@
 import type { LocalDatabase } from '../local/database';
 import { createLocalWorkflowStores } from '../local/repositories';
 import {
+  BacklinkLibraryRepository,
+  CollectionTaskRepository,
   DiscoveredDomainRepository,
   PublishedLogRepository,
   QueueRepository,
@@ -39,6 +41,14 @@ export class RuntimeWorkflowStoreProvider implements WorkflowStoreProvider {
         queue: new QueueRepository(this.googleApi, spreadsheetId),
         logs: new PublishedLogRepository(this.googleApi, spreadsheetId),
         domains: new DiscoveredDomainRepository(
+          this.googleApi,
+          spreadsheetId,
+        ),
+        collectionTasks: new CollectionTaskRepository(
+          this.googleApi,
+          spreadsheetId,
+        ),
+        library: new BacklinkLibraryRepository(
           this.googleApi,
           spreadsheetId,
         ),

@@ -1,10 +1,22 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { BacklinkQueueRow } from '../../src/core/models';
+import type {
+  BacklinkLibraryRecord,
+  CollectionTask,
+} from '../../src/collection/models';
+import {
+  decodeCollectionTask,
+  decodeLibraryRow,
+  encodeCollectionTask,
+  encodeLibraryRow,
+} from '../../src/sheets/codecs';
 import {
   GoogleSheetsApi,
   GoogleSheetsClient,
 } from '../../src/sheets/client';
 import {
+  BacklinkLibraryRepository,
+  CollectionTaskRepository,
   DiscoveredDomainRepository,
   PublishedLogRepository,
   QueueRepository,
@@ -87,11 +99,15 @@ describe('Google Sheets schema', () => {
       queue: new QueueRepository(api, 'sheet-1'),
       logs: new PublishedLogRepository(api, 'sheet-1'),
       domains: new DiscoveredDomainRepository(api, 'sheet-1'),
+      collectionTasks: new CollectionTaskRepository(api, 'sheet-1'),
+      library: new BacklinkLibraryRepository(api, 'sheet-1'),
     };
 
     expect(stores.queue).toBeInstanceOf(QueueRepository);
     expect(stores.logs).toBeInstanceOf(PublishedLogRepository);
     expect(stores.domains).toBeInstanceOf(DiscoveredDomainRepository);
+    expect(stores.collectionTasks).toBeInstanceOf(CollectionTaskRepository);
+    expect(stores.library).toBeInstanceOf(BacklinkLibraryRepository);
   });
 
   it('creates exactly the missing approved sheets, headers, and schema version', async () => {
@@ -99,14 +115,103 @@ describe('Google Sheets schema', () => {
 
     await ensureSchema(api, 'sheet-1');
 
-    expect(api.createdTitles).toEqual(['published_log', 'discovered_domains']);
+    expect(api.createdTitles).toEqual([
+      'published_log',
+      'discovered_domains',
+      'collection_tasks',
+      'backlink_library',
+    ]);
     expect(api.writes).toEqual(
       Object.entries(SHEET_HEADERS).map(([title, headers]) => ({
         range: `${title}!A1`,
         values: [[...headers]],
       })),
     );
-    expect(api.metadata.get('schema_version')).toBe('1');
+    expect(api.metadata.get('schema_version')).toBe('2');
+  });
+});
+
+const collectionTask: CollectionTask = {
+  id: 'collection-1',
+  projectId: 'project-1',
+  provider: 'semrush',
+  targetDomains: ['one.example', 'two.example'],
+  currentTargetIndex: 1,
+  currentPage: 2,
+  workOrigin: 'https://mirror.example',
+  maxRows: 100,
+  maxPages: 5,
+  status: 'probing',
+  resumeStatus: '',
+  pauseReason: '',
+  capturedCount: 10,
+  filteredCount: 4,
+  eligibleCount: 2,
+  consecutiveEmptyPages: 0,
+  createdAt: '2026-07-30T00:00:00.000Z',
+  updatedAt: '2026-07-30T00:05:00.000Z',
+};
+
+const libraryRow: BacklinkLibraryRecord = {
+  id: 'library-1',
+  collectionTaskId: collectionTask.id,
+  projectId: collectionTask.projectId,
+  targetDomain: 'one.example',
+  sourceUrl: 'https://blog.example/blog/guide/',
+  sourceDomain: 'blog.example',
+  linkType: 'text',
+  activityStatus: 'active',
+  newLostStatus: 'new',
+  authorityScore: 18,
+  followType: 'nofollow',
+  rawMetrics: { anchor: 'Guide' },
+  sourceIndex: 0,
+  urlScore: 6,
+  state: 'eligible',
+  filterReason: '',
+  dedupeWinnerId: '',
+  pageTitle: 'Guide',
+  commentAdapter: 'wordpress',
+  latestCommentAt: '2026-01-01T00:00:00.000Z',
+  linkPlacement: 'website_field',
+  probedAt: '2026-07-30T00:04:00.000Z',
+  createdAt: '2026-07-30T00:00:00.000Z',
+  updatedAt: '2026-07-30T00:05:00.000Z',
+};
+
+describe('collection sheet codecs and repositories', () => {
+  it('round-trips task and library codecs', () => {
+    expect(decodeCollectionTask(encodeCollectionTask(collectionTask)))
+      .toEqual(collectionTask);
+    expect(decodeLibraryRow(encodeLibraryRow(libraryRow)))
+      .toEqual(libraryRow);
+  });
+
+  it('names the sheet and row when JSON cells are malformed', () => {
+    const cells = encodeCollectionTask(collectionTask);
+    cells[3] = '{bad';
+    expect(() => decodeCollectionTask(cells, 7)).toThrow(
+      'collection_tasks 第 7 行',
+    );
+  });
+
+  it('updates stable task and library IDs in place', async () => {
+    const api = new MemorySheetsApi(['collection_tasks', 'backlink_library']);
+    const tasks = new CollectionTaskRepository(api, 'sheet-1');
+    const library = new BacklinkLibraryRepository(api, 'sheet-1');
+
+    await tasks.save(collectionTask);
+    await tasks.save({ ...collectionTask, status: 'completed' });
+    await library.upsert([libraryRow]);
+    await library.upsert([{ ...libraryRow, pageTitle: 'Updated' }]);
+
+    await expect(tasks.get(collectionTask.id)).resolves.toMatchObject({
+      status: 'completed',
+    });
+    await expect(library.get(libraryRow.id)).resolves.toMatchObject({
+      pageTitle: 'Updated',
+    });
+    expect(await tasks.list('other-project')).toEqual([]);
   });
 });
 
@@ -120,10 +225,10 @@ describe('Google Sheets HTTP adapter', () => {
     const api = new GoogleSheetsApi(client);
 
     await expect(
-      api.readValues('sheet-1', 'backlink_queue!A2:M'),
+      api.readValues('sheet-1', 'backlink_queue!A2:P'),
     ).resolves.toEqual([['queue-1', 'project-1']]);
     expect(client.request).toHaveBeenCalledWith(
-      '/v4/spreadsheets/sheet-1/values/backlink_queue!A2%3AM',
+      '/v4/spreadsheets/sheet-1/values/backlink_queue!A2%3AP',
     );
   });
 
@@ -142,7 +247,7 @@ describe('Google Sheets HTTP adapter', () => {
     };
     const api = new GoogleSheetsApi(client);
 
-    await expect(api.readValues('sheet-1', 'backlink_queue!A2:M'))
+    await expect(api.readValues('sheet-1', 'backlink_queue!A2:P'))
       .rejects.toThrow(
         'Google Sheets 请求过于频繁，请等待约 1 分钟后重试',
       );

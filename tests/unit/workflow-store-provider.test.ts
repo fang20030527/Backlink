@@ -6,6 +6,10 @@ import {
 } from '../../src/platform/workflow-store-provider';
 import { DEFAULT_APP_SETTINGS } from '../../src/platform/settings';
 import type { SheetsApi } from '../../src/sheets/schema';
+import {
+  BacklinkLibraryRepository,
+  CollectionTaskRepository,
+} from '../../src/sheets/repositories';
 
 function googleApi(): SheetsApi {
   return {
@@ -35,6 +39,8 @@ describe('workflow store provider', () => {
     expect(api.getSpreadsheet).not.toHaveBeenCalled();
     expect(api.readValues).not.toHaveBeenCalled();
     await expect(resolved.stores.queue.list()).resolves.toEqual([]);
+    await expect(resolved.stores.collectionTasks.list()).resolves.toEqual([]);
+    await expect(resolved.stores.library.list()).resolves.toEqual([]);
   });
 
   it('requires Google configuration only in Google mode', async () => {
@@ -67,10 +73,14 @@ describe('workflow store provider', () => {
     });
 
     expect(resolved.key).toBe('google:sheet-1');
+    expect(resolved.stores.collectionTasks)
+      .toBeInstanceOf(CollectionTaskRepository);
+    expect(resolved.stores.library)
+      .toBeInstanceOf(BacklinkLibraryRepository);
     await expect(resolved.stores.queue.list()).resolves.toEqual([]);
     expect(api.readValues).toHaveBeenCalledWith(
       'sheet-1',
-      'backlink_queue!A2:M',
+      'backlink_queue!A2:P',
     );
   });
 });
