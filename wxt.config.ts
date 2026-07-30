@@ -30,8 +30,6 @@ export default defineConfig({
     name: 'Backlink Comment Workflow',
     permissions: ['sidePanel', 'scripting', 'tabs', 'storage', 'identity', 'alarms'],
     host_permissions: [
-      'https://app.ahrefs.com/*',
-      'https://*.semrush.com/*',
       'https://sheets.googleapis.com/*',
     ],
     optional_host_permissions: ['http://*/*', 'https://*/*'],

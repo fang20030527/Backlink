@@ -19,3 +19,12 @@ export interface CaptureAdapter {
   matches(request: Pick<CapturedRequest, 'url' | 'method'>): boolean;
   parse(json: unknown): CapturedBacklink[];
 }
+
+export interface MirrorCaptureEnvelope {
+  type: 'MIRROR_CAPTURE';
+  taskId: string;
+  sessionId: string;
+  origin: string;
+  endpoint: string;
+  json: unknown;
+}

@@ -1,0 +1,388 @@
+import type { ElementLocator } from './mirror-locators';
+
+export interface InjectedCaptureInput {
+  taskId: string;
+  sessionId: string;
+  origin: string;
+  maxBytes: number;
+}
+
+export function installMirrorCaptureInMain(
+  input: InjectedCaptureInput,
+): void {
+  const marker = '__backlinkMirrorCaptureInstalled__';
+  const markedWindow = window as unknown as Window & Record<string, unknown>;
+  if (markedWindow[marker]) return;
+  markedWindow[marker] = true;
+
+  const emitResponse = async (endpoint: string, response: Response) => {
+    if (
+      !response.ok
+      || !new URL(endpoint, location.href).pathname.toLowerCase()
+        .includes('/backlinks/webapi2')
+    ) return;
+    try {
+      const text = await response.clone().text();
+      if (new TextEncoder().encode(text).byteLength > input.maxBytes) return;
+      window.postMessage({
+        source: 'backlink-mirror-capture',
+        type: 'MIRROR_CAPTURE',
+        taskId: input.taskId,
+        sessionId: input.sessionId,
+        origin: input.origin,
+        endpoint: new URL(endpoint, location.href).href,
+        json: JSON.parse(text) as unknown,
+      }, input.origin);
+    } catch {
+      // A non-JSON or unreadable response is ignored.
+    }
+  };
+
+  const nativeFetch = window.fetch;
+  window.fetch = async (...args) => {
+    const response = await nativeFetch(...args);
+    const endpoint = args[0] instanceof Request
+      ? args[0].url
+      : String(args[0]);
+    void emitResponse(endpoint, response);
+    return response;
+  };
+
+  const nativeOpen = XMLHttpRequest.prototype.open;
+  const endpointKey = '__backlinkMirrorEndpoint__';
+  XMLHttpRequest.prototype.open = function patchedOpen(
+    method: string,
+    url: string | URL,
+    ...rest: unknown[]
+  ): void {
+    (this as XMLHttpRequest & Record<string, unknown>)[endpointKey] = String(url);
+    (nativeOpen as unknown as (...args: unknown[]) => void).apply(
+      this,
+      [method, url, ...rest],
+    );
+  };
+  const nativeSend = XMLHttpRequest.prototype.send;
+  XMLHttpRequest.prototype.send = function patchedSend(
+    body?: Document | XMLHttpRequestBodyInit | null,
+  ): void {
+    this.addEventListener('loadend', () => {
+      const endpoint = (
+        this as XMLHttpRequest & Record<string, unknown>
+      )[endpointKey];
+      if (
+        typeof endpoint !== 'string'
+        || this.status < 200
+        || this.status >= 300
+        || !new URL(endpoint, location.href).pathname.toLowerCase()
+          .includes('/backlinks/webapi2')
+      ) return;
+      try {
+        const text = typeof this.responseText === 'string'
+          ? this.responseText
+          : '';
+        if (new TextEncoder().encode(text).byteLength > input.maxBytes) return;
+        window.postMessage({
+          source: 'backlink-mirror-capture',
+          type: 'MIRROR_CAPTURE',
+          taskId: input.taskId,
+          sessionId: input.sessionId,
+          origin: input.origin,
+          endpoint: new URL(endpoint, location.href).href,
+          json: JSON.parse(text) as unknown,
+        }, input.origin);
+      } catch {
+        // A non-JSON or unreadable response is ignored.
+      }
+    }, { once: true });
+    nativeSend.call(this, body);
+  };
+}
+
+export function discoverMirrorLocatorsInPage(): {
+  search: ElementLocator | null;
+  submit: ElementLocator | null;
+  next: ElementLocator | null;
+} {
+  const visible = (element: Element) => {
+    if (!(element instanceof HTMLElement)) return false;
+    return !(
+      element.hidden
+      || element.getAttribute('aria-hidden') === 'true'
+      || element.getAttribute('aria-disabled') === 'true'
+      || element.hasAttribute('disabled')
+      || element.style.display === 'none'
+      || element.style.visibility === 'hidden'
+    );
+  };
+  const text = (element: Element) => [
+    element.id,
+    element.getAttribute('name'),
+    element.getAttribute('aria-label'),
+    element.getAttribute('placeholder'),
+    element.getAttribute('title'),
+    element.textContent,
+  ].filter(Boolean).join(' ').toLowerCase();
+  const best = <T extends Element>(
+    elements: T[],
+    scorer: (element: T) => number,
+    minimum: number,
+  ): T | null => {
+    const ranked = elements.map((element) => ({
+      element,
+      score: scorer(element),
+    })).sort((left, right) => right.score - left.score);
+    const first = ranked[0];
+    if (!first || first.score < minimum || ranked[1]?.score === first.score) {
+      return null;
+    }
+    return first.element;
+  };
+  const locator = (element: Element | null): ElementLocator | null => {
+    if (!element) return null;
+    const escaped = (value: string) => (
+      value.replaceAll('\\', '\\\\').replaceAll('"', '\\"')
+    );
+    for (const attribute of ['id', 'name', 'data-testid', 'data-test']) {
+      const value = element.getAttribute(attribute);
+      if (value) {
+        return {
+          strategy: 'css',
+          value: `[${attribute}="${escaped(value)}"]`,
+        };
+      }
+    }
+    const aria = element.getAttribute('aria-label');
+    if (aria) {
+      return {
+        strategy: 'css',
+        value: `[aria-label="${escaped(aria)}"]`,
+      };
+    }
+    const role = element.getAttribute('role')
+      || (element.tagName === 'BUTTON' ? 'button' : '')
+      || (element.tagName === 'A' ? 'link' : '');
+    const content = element.textContent?.trim() ?? '';
+    return role && content
+      ? { strategy: 'role_text', role, value: content }
+      : null;
+  };
+
+  const inputs = [...document.querySelectorAll<HTMLInputElement>('input')]
+    .filter((input) => (
+      visible(input)
+      && !['hidden', 'email', 'password', 'checkbox', 'radio']
+        .includes(input.type.toLowerCase())
+    ));
+  const search = best(inputs, (input) => {
+    const content = text(input);
+    return (
+      (/(?:domain|target|website|网址|域名)/.test(content) ? 8 : 0)
+      + (/(?:url|search|查询|搜索)/.test(content) ? 4 : 0)
+      + (input.type === 'search' ? 3 : 0)
+      + (input.form ? 2 : 0)
+    );
+  }, 4);
+  const submitScope = search?.form ?? document;
+  const submit = best([
+    ...submitScope.querySelectorAll<HTMLElement>(
+      'button, input[type="submit"], [role="button"]',
+    ),
+  ].filter(visible), (element) => {
+    const content = text(element);
+    return (
+      (/(?:search|submit|query|查询|搜索|分析)/.test(content) ? 7 : 0)
+      + (
+        element instanceof HTMLButtonElement && element.type === 'submit'
+          ? 3
+          : 0
+      )
+      + (
+        element instanceof HTMLInputElement && element.type === 'submit'
+          ? 3
+          : 0
+      )
+    );
+  }, 3);
+  const next = best([
+    ...document.querySelectorAll<HTMLElement>(
+      'button, a, [role="button"], [role="link"]',
+    ),
+  ].filter(visible), (element) => {
+    const content = text(element).trim();
+    return (
+      (/(?:next|下一页|后页)/.test(content) ? 8 : 0)
+      + (/(?:^|\s)(?:›|»)(?:\s|$)/.test(content) ? 5 : 0)
+      + (element.getAttribute('rel') === 'next' ? 8 : 0)
+    );
+  }, 5);
+  return {
+    search: locator(search),
+    submit: locator(submit),
+    next: locator(next),
+  };
+}
+
+export function installMirrorBridgeInIsolated(
+  input: Pick<InjectedCaptureInput, 'taskId' | 'sessionId' | 'origin'>,
+): void {
+  window.addEventListener('message', (event) => {
+    if (
+      event.source !== window
+      || event.origin !== input.origin
+      || !event.data
+      || typeof event.data !== 'object'
+    ) return;
+    const data = event.data as Record<string, unknown>;
+    if (
+      data.source !== 'backlink-mirror-capture'
+      || data.type !== 'MIRROR_CAPTURE'
+      || data.taskId !== input.taskId
+      || data.sessionId !== input.sessionId
+      || data.origin !== input.origin
+      || typeof data.endpoint !== 'string'
+    ) return;
+    void chrome.runtime.sendMessage({
+      type: 'MIRROR_CAPTURE',
+      taskId: input.taskId,
+      sessionId: input.sessionId,
+      origin: input.origin,
+      endpoint: data.endpoint,
+      json: data.json,
+    }).catch(() => undefined);
+  });
+}
+
+function resolveInjectedLocator(locator: ElementLocator | null): Element | null {
+  if (!locator) return null;
+  if (locator.strategy === 'css') {
+    try {
+      return document.querySelector(locator.value);
+    } catch {
+      return null;
+    }
+  }
+  const selector = locator.role === 'button'
+    ? '[role="button"],button'
+    : locator.role === 'link'
+      ? '[role="link"],a'
+      : `[role="${locator.role}"]`;
+  return [...document.querySelectorAll(selector)].find((element) => (
+    element.textContent?.trim() === locator.value
+  )) ?? null;
+}
+
+export function queryMirrorDomainInPage(input: {
+  domain: string;
+  search: ElementLocator | null;
+  submit: ElementLocator | null;
+}): 'submitted' | 'needs_search_locator' | 'needs_submit_locator' {
+  const search = resolveInjectedLocator(input.search);
+  if (!(search instanceof HTMLInputElement)) return 'needs_search_locator';
+  const setter = Object.getOwnPropertyDescriptor(
+    HTMLInputElement.prototype,
+    'value',
+  )?.set;
+  setter?.call(search, input.domain);
+  search.dispatchEvent(new Event('input', { bubbles: true }));
+  search.dispatchEvent(new Event('change', { bubbles: true }));
+  const submit = resolveInjectedLocator(input.submit);
+  if (submit instanceof HTMLElement) {
+    submit.click();
+    return 'submitted';
+  }
+  if (search.form) {
+    search.form.requestSubmit();
+    return 'submitted';
+  }
+  return 'needs_submit_locator';
+}
+
+export function clickNextPageInPage(
+  locator: ElementLocator | null,
+): 'clicked' | 'done' {
+  const element = resolveInjectedLocator(locator);
+  if (
+    !(element instanceof HTMLElement)
+    || element.hasAttribute('disabled')
+    || element.getAttribute('aria-disabled') === 'true'
+  ) return 'done';
+  element.click();
+  return 'clicked';
+}
+
+export function pickMirrorLocatorInPage(): Promise<ElementLocator | null> {
+  return new Promise((resolve) => {
+    const overlay = document.createElement('div');
+    Object.assign(overlay.style, {
+      position: 'fixed',
+      pointerEvents: 'none',
+      border: '2px solid #2563eb',
+      zIndex: '2147483647',
+      display: 'none',
+    });
+    document.documentElement.append(overlay);
+
+    const move = (event: MouseEvent) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const rect = target.getBoundingClientRect();
+      Object.assign(overlay.style, {
+        display: 'block',
+        left: `${rect.left}px`,
+        top: `${rect.top}px`,
+        width: `${rect.width}px`,
+        height: `${rect.height}px`,
+      });
+    };
+    const cleanup = () => {
+      document.removeEventListener('mousemove', move, true);
+      document.removeEventListener('click', click, true);
+      document.removeEventListener('keydown', keydown, true);
+      overlay.remove();
+    };
+    const locatorFor = (element: Element): ElementLocator | null => {
+      const escaped = (value: string) => (
+        value.replaceAll('\\', '\\\\').replaceAll('"', '\\"')
+      );
+      for (const attribute of ['id', 'name', 'data-testid', 'data-test']) {
+        const value = element.getAttribute(attribute);
+        if (value) {
+          return {
+            strategy: 'css',
+            value: `[${attribute}="${escaped(value)}"]`,
+          };
+        }
+      }
+      const aria = element.getAttribute('aria-label');
+      if (aria) {
+        return {
+          strategy: 'css',
+          value: `[aria-label="${escaped(aria)}"]`,
+        };
+      }
+      const role = element.getAttribute('role')
+        || (element.tagName === 'BUTTON' ? 'button' : '')
+        || (element.tagName === 'A' ? 'link' : '');
+      const text = element.textContent?.trim() ?? '';
+      return role && text
+        ? { strategy: 'role_text', role, value: text }
+        : null;
+    };
+    const click = (event: MouseEvent) => {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      const target = event.target;
+      const locator = target instanceof Element ? locatorFor(target) : null;
+      cleanup();
+      resolve(locator);
+    };
+    const keydown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      cleanup();
+      resolve(null);
+    };
+    document.addEventListener('mousemove', move, true);
+    document.addEventListener('click', click, true);
+    document.addEventListener('keydown', keydown, true);
+  });
+}
