@@ -2,6 +2,14 @@ import type { ProjectConfig } from '../core/models';
 import { LocalDatabase } from '../local/database';
 import { GoogleAuth } from '../platform/chrome';
 import type { StorageMode } from '../platform/settings';
+import type {
+  CollectionSnapshot,
+  CreateCollectionRequest,
+  LibrarySnapshot,
+  MirrorTabSummary,
+} from '../platform/collection-controller';
+import type { MirrorLocatorKind } from '../platform/mirror-locators';
+import type { PublishingSnapshot } from '../platform/publishing-controller';
 
 export interface AuditItem {
   id: string;
@@ -20,7 +28,16 @@ export interface UiSnapshot {
   connectionError?: string;
   metrics: { pending: number; skipped: number; published: number };
   currentTask: { id: string; phase: string; url: string } | null;
-  localData: { queue: number; published: number; domains: number };
+  localData: {
+    queue: number;
+    published: number;
+    domains: number;
+    collectionTasks: number;
+    library: number;
+  };
+  collection: CollectionSnapshot;
+  library: LibrarySnapshot;
+  publishing: PublishingSnapshot;
   audits: AuditItem[];
   projects: ProjectConfig[];
   settings: {
@@ -39,6 +56,19 @@ export interface UiSnapshot {
 
 export interface UiApi {
   getSnapshot(): Promise<UiSnapshot>;
+  createCollection(input: CreateCollectionRequest): Promise<string>;
+  selectMirrorTab(tabId: number): Promise<MirrorTabSummary>;
+  startCollection(taskId: string, tabId: number): Promise<void>;
+  pauseCollection(taskId: string): Promise<void>;
+  resumeCollection(taskId: string, tabId?: number): Promise<void>;
+  stopCollection(taskId: string): Promise<void>;
+  pickMirrorLocator(
+    tabId: number,
+    kind: MirrorLocatorKind,
+  ): Promise<void>;
+  queueLibraryRecords(ids: string[]): Promise<number>;
+  startPublishing(): Promise<void>;
+  pausePublishing(): Promise<void>;
   pause(): Promise<void>;
   resume(): Promise<void>;
   openTask(id: string): Promise<void>;
@@ -77,6 +107,24 @@ async function requireOrigins(origins: string[]): Promise<void> {
   }
 }
 
+async function grantMirrorOrigin(tabId: number): Promise<void> {
+  const tab = await chrome.tabs.get(tabId);
+  if (!tab.url) throw new Error('当前标签页没有可授权地址');
+  let url: URL;
+  try {
+    url = new URL(tab.url);
+  } catch {
+    throw new Error('请选择 HTTP 或 HTTPS 镜像页面');
+  }
+  if (!['http:', 'https:'].includes(url.protocol)) {
+    throw new Error('请选择 HTTP 或 HTTPS 镜像页面');
+  }
+  const granted = await chrome.permissions.request({
+    origins: [`${url.origin}/*`],
+  });
+  if (!granted) throw new Error('未授予当前镜像站点访问权限');
+}
+
 function originPattern(value: string): string {
   const url = new URL(value);
   return `${url.protocol}//${url.host}/*`;
@@ -92,6 +140,31 @@ export function createRuntimeUiApi(
     });
   return {
     getSnapshot: () => send('getSnapshot'),
+    createCollection: (input) => send('createCollection', input),
+    selectMirrorTab: async (tabId) => {
+      await grantMirrorOrigin(tabId);
+      return send('selectMirrorTab', { tabId });
+    },
+    startCollection: (taskId, tabId) => send('startCollection', {
+      taskId,
+      tabId,
+    }),
+    pauseCollection: (taskId) => send('pauseCollection', { taskId }),
+    resumeCollection: (taskId, tabId) => send('resumeCollection', {
+      taskId,
+      ...(tabId === undefined ? {} : { tabId }),
+    }),
+    stopCollection: (taskId) => send('stopCollection', { taskId }),
+    pickMirrorLocator: (tabId, kind) => send('pickMirrorLocator', {
+      tabId,
+      kind,
+    }),
+    queueLibraryRecords: (ids) => send('queueLibraryRecords', { ids }),
+    startPublishing: async () => {
+      await requireOrigins(['http://*/*', 'https://*/*']);
+      await send('startPublishing');
+    },
+    pausePublishing: () => send('pausePublishing'),
     pause: () => send('pause'),
     resume: async () => {
       await requireOrigins(['http://*/*', 'https://*/*']);

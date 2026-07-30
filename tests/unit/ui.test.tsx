@@ -13,7 +13,30 @@ const snapshot: UiSnapshot = {
     phase: '分析评论表单',
     url: 'https://blog.example/article/',
   },
-  localData: { queue: 12, published: 4, domains: 3 },
+  localData: {
+    queue: 12,
+    published: 4,
+    domains: 3,
+    collectionTasks: 2,
+    library: 8,
+  },
+  collection: { running: false, tasks: [], selectedTab: null },
+  library: { records: [], defaultState: 'eligible' },
+  publishing: {
+    running: true,
+    rows: [],
+    currentTask: {
+      id: 'queue-1',
+      phase: '分析评论表单',
+      url: 'https://blog.example/article/',
+    },
+    metrics: {
+      pending: 1284,
+      skipped: 367,
+      published: 92,
+      linkRemoved: 0,
+    },
+  },
   audits: [{
     id: 'queue-2',
     domain: 'notes.example',
@@ -63,6 +86,20 @@ const snapshot: UiSnapshot = {
 function fakeApi(): UiApi {
   return {
     getSnapshot: vi.fn().mockResolvedValue(snapshot),
+    createCollection: vi.fn().mockResolvedValue('task-1'),
+    selectMirrorTab: vi.fn().mockResolvedValue({
+      tabId: 42,
+      origin: 'https://mirror.example',
+      title: 'Mirror',
+    }),
+    startCollection: vi.fn().mockResolvedValue(undefined),
+    pauseCollection: vi.fn().mockResolvedValue(undefined),
+    resumeCollection: vi.fn().mockResolvedValue(undefined),
+    stopCollection: vi.fn().mockResolvedValue(undefined),
+    pickMirrorLocator: vi.fn().mockResolvedValue(undefined),
+    queueLibraryRecords: vi.fn().mockResolvedValue(1),
+    startPublishing: vi.fn().mockResolvedValue(undefined),
+    pausePublishing: vi.fn().mockResolvedValue(undefined),
     pause: vi.fn().mockResolvedValue(undefined),
     resume: vi.fn().mockResolvedValue(undefined),
     openTask: vi.fn().mockResolvedValue(undefined),

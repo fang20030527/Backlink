@@ -7,6 +7,7 @@ import {
   ChromeRateLimitStore,
 } from '../src/platform/chrome-storage';
 import { CandidateTabGateway } from '../src/platform/candidate-tab';
+import { CollectionController } from '../src/platform/collection-controller';
 import { DiagnosticLog } from '../src/platform/diagnostics';
 import { MirrorProfileStore } from '../src/platform/mirror-locators';
 import {
@@ -15,6 +16,7 @@ import {
 } from '../src/platform/mirror-tab';
 import { MirrorSessionStore } from '../src/platform/mirror-session-store';
 import { SettingsStore } from '../src/platform/settings';
+import { PublishingController } from '../src/platform/publishing-controller';
 import { UiController } from '../src/platform/ui-controller';
 import { WorkflowService } from '../src/platform/workflow-service';
 import {
@@ -68,6 +70,15 @@ async function createRuntime() {
     candidate,
     diagnostics,
   });
+  const collectionController = new CollectionController({
+    collection,
+    mirror,
+  });
+  const publishingController = new PublishingController({
+    settings,
+    workflow,
+    localDatabase,
+  });
   return {
     collection,
     diagnostics,
@@ -81,6 +92,8 @@ async function createRuntime() {
       workflow,
       diagnostics,
       localDatabase,
+      collection: collectionController,
+      publishing: publishingController,
     }),
   };
 }

@@ -28,6 +28,8 @@ function normalizeSnapshot(snapshot: UiSnapshot): UiSnapshot {
       queue: 0,
       published: 0,
       domains: 0,
+      collectionTasks: 0,
+      library: 0,
     },
     settings: {
       ...snapshot.settings,

@@ -71,11 +71,43 @@ function emptyLocalDatabase() {
       queue: 0,
       published: 0,
       domains: 0,
+      collectionTasks: 0,
+      library: 0,
     }),
   };
 }
 
 describe('UI settings boundary', () => {
+  it('routes collection and publishing actions to narrow controllers', async () => {
+    const createCollection = vi.fn().mockResolvedValue('task-1');
+    const queueLibraryRecords = vi.fn().mockResolvedValue(1);
+    const controller = new UiController({
+      auth: {} as never,
+      api: {} as never,
+      settings: new SettingsStore(new MemoryStorageArea()),
+      audits: {} as never,
+      candidate: {} as never,
+      workflow: {} as never,
+      diagnostics: {} as never,
+      localDatabase: emptyLocalDatabase(),
+      collection: { createCollection } as never,
+      publishing: { queueLibraryRecords } as never,
+    });
+
+    await expect(controller.dispatch('createCollection', {
+      projectId: 'project-1',
+      targetDomainsText: 'one.example',
+      maxRows: 100,
+      maxPages: 5,
+    })).resolves.toBe('task-1');
+    await expect(controller.dispatch('queueLibraryRecords', {
+      ids: ['library-1'],
+    })).resolves.toBe(1);
+
+    expect(createCollection).toHaveBeenCalledOnce();
+    expect(queueLibraryRecords).toHaveBeenCalledWith(['library-1']);
+  });
+
   it('reads local metrics without Google configuration', async () => {
     const settings = new SettingsStore(new MemoryStorageArea());
     await settings.saveProject(project);
@@ -94,6 +126,8 @@ describe('UI settings boundary', () => {
         queue: 1,
         published: 2,
         domains: 3,
+        collectionTasks: 4,
+        library: 5,
       }),
     };
     const api = {
@@ -119,6 +153,8 @@ describe('UI settings boundary', () => {
       queue: 1,
       published: 2,
       domains: 3,
+      collectionTasks: 4,
+      library: 5,
     });
     expect(api.getSpreadsheet).not.toHaveBeenCalled();
     expect(api.readValues).not.toHaveBeenCalled();
@@ -270,7 +306,12 @@ describe('UI settings boundary', () => {
     const result = await controller.snapshot();
 
     expect(result.projects).toEqual([project]);
-    expect(result.metrics).toEqual({ pending: 0, skipped: 0, published: 0 });
+    expect(result.metrics).toEqual({
+      pending: 0,
+      skipped: 0,
+      published: 0,
+      linkRemoved: 0,
+    });
     expect(result.connectionError).toBe(
       '当前浏览器需要 Web 授权，请点击“连接 Google”重新授权',
     );

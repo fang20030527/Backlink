@@ -51,4 +51,37 @@ describe('runtime UI API', () => {
     expect(sendMessage).not.toHaveBeenCalled();
     expect(getAuthToken).not.toHaveBeenCalled();
   });
+
+  it('requests the exact selected mirror origin from a user gesture', async () => {
+    const request = vi.fn().mockResolvedValue(true);
+    const sendMessage = vi.fn().mockResolvedValue({
+      ok: true,
+      data: {
+        tabId: 42,
+        origin: 'https://mirror.example',
+        title: 'Mirror',
+      },
+    });
+    vi.stubGlobal('chrome', {
+      tabs: {
+        get: vi.fn().mockResolvedValue({
+          id: 42,
+          url: 'https://mirror.example/tool',
+        }),
+      },
+      permissions: { request },
+      runtime: { sendMessage },
+    });
+
+    await createRuntimeUiApi().selectMirrorTab(42);
+
+    expect(request).toHaveBeenCalledWith({
+      origins: ['https://mirror.example/*'],
+    });
+    expect(sendMessage).toHaveBeenCalledWith({
+      type: 'UI_ACTION',
+      action: 'selectMirrorTab',
+      payload: { tabId: 42 },
+    });
+  });
 });

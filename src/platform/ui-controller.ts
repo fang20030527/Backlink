@@ -9,6 +9,12 @@ import type { WorkflowService } from './workflow-service';
 import type { GoogleSheetsApi } from '../sheets/client';
 import { ensureSchema } from '../sheets/schema';
 import type { UiSnapshot } from '../ui/api';
+import type {
+  CollectionController,
+  CreateCollectionRequest,
+} from './collection-controller';
+import type { PublishingController } from './publishing-controller';
+import type { MirrorLocatorKind } from './mirror-locators';
 
 interface UiControllerOptions {
   auth: GoogleAuth;
@@ -19,6 +25,8 @@ interface UiControllerOptions {
   workflow: WorkflowService;
   diagnostics: DiagnosticLog;
   localDatabase: Pick<LocalDatabase, 'verify' | 'summary'>;
+  collection?: CollectionController;
+  publishing?: PublishingController;
 }
 
 export class UiController {
@@ -27,8 +35,35 @@ export class UiController {
   async dispatch(action: string, payload?: unknown): Promise<unknown> {
     switch (action) {
       case 'getSnapshot': return this.snapshot();
-      case 'pause': return this.pause();
-      case 'resume': return this.resume();
+      case 'pause':
+      case 'pausePublishing': return this.pause();
+      case 'resume':
+      case 'startPublishing': return this.resume();
+      case 'createCollection': return this.requireCollection()
+        .createCollection(payload as CreateCollectionRequest);
+      case 'selectMirrorTab': return this.requireCollection()
+        .selectMirrorTab(this.numberFrom(payload, 'tabId'));
+      case 'startCollection': return this.requireCollection().startCollection(
+        this.idFrom(payload, 'taskId'),
+        this.numberFrom(payload, 'tabId'),
+      );
+      case 'pauseCollection': return this.requireCollection().pauseCollection(
+        this.idFrom(payload, 'taskId'),
+      );
+      case 'resumeCollection': return this.requireCollection().resumeCollection(
+        this.idFrom(payload, 'taskId'),
+        this.optionalNumberFrom(payload, 'tabId'),
+      );
+      case 'stopCollection': return this.requireCollection().stopCollection(
+        this.idFrom(payload, 'taskId'),
+      );
+      case 'pickMirrorLocator': return this.requireCollection()
+        .pickMirrorLocator(
+          this.numberFrom(payload, 'tabId'),
+          this.locatorKindFrom(payload),
+        );
+      case 'queueLibraryRecords': return this.requirePublishing()
+        .queueLibraryRecords(this.idsFrom(payload));
       case 'openTask': return this.openTask(this.idFrom(payload));
       case 'fillAudit': return this.fillAudit(payload);
       case 'regenerateAudit': return this.regenerateAudit(this.idFrom(payload));
@@ -57,7 +92,13 @@ export class UiController {
     const activeProject = projects.find(({ id }) => id === app.activeProjectId)
       ?? projects[0];
     let rows: BacklinkQueueRow[] = [];
-    let localData = { queue: 0, published: 0, domains: 0 };
+    let localData = {
+      queue: 0,
+      published: 0,
+      domains: 0,
+      collectionTasks: 0,
+      library: 0,
+    };
     let connectionError = '';
     const canReadQueue = activeProject && (
       app.storageMode === 'local'
@@ -80,20 +121,59 @@ export class UiController {
     const current = rows.find(({ status }) => (
       status === 'claimed' || status === 'processing'
     )) ?? null;
+    const publishing = this.options.publishing
+      ? await this.options.publishing.snapshot(app.publishingRunning, rows)
+      : {
+        running: app.publishingRunning,
+        rows,
+        currentTask: current
+          ? { id: current.id, phase: '分析并生成评论', url: current.url }
+          : null,
+        metrics: {
+          pending: rows.filter(({ status }) => status === 'pending').length,
+          skipped: rows.filter(({ status }) => status === 'skipped').length,
+          published: rows.filter(({ status }) => status === 'published').length,
+          linkRemoved: rows.filter((row) => (
+            row.status === 'failed'
+            && row.linkPlacement === 'body_link_fallback'
+          )).length,
+        },
+      };
+    let collection = {
+      running: app.collectionRunning,
+      tasks: [],
+      selectedTab: null,
+    } as UiSnapshot['collection'];
+    let library = {
+      records: [],
+      defaultState: 'eligible' as const,
+    } as UiSnapshot['library'];
+    if (this.options.collection) {
+      try {
+        [collection, library] = await Promise.all([
+          this.options.collection.snapshot(
+            activeProject?.id ?? '',
+            app.collectionRunning,
+          ),
+          this.options.collection.librarySnapshot(activeProject?.id ?? ''),
+        ]);
+      } catch (reason) {
+        connectionError ||= reason instanceof Error
+          ? reason.message
+          : '采集数据暂时无法读取';
+      }
+    }
     return {
-      running: app.publishingRunning,
+      running: publishing.running,
       activeProjectId: activeProject?.id ?? '',
       storageModeSupported: true,
       connectionError,
-      metrics: {
-        pending: rows.filter(({ status }) => status === 'pending').length,
-        skipped: rows.filter(({ status }) => status === 'skipped').length,
-        published: rows.filter(({ status }) => status === 'published').length,
-      },
-      currentTask: current
-        ? { id: current.id, phase: '分析并生成评论', url: current.url }
-        : null,
+      metrics: publishing.metrics,
+      currentTask: publishing.currentTask,
       localData,
+      collection,
+      library,
+      publishing,
       audits: audits.map((record) => ({
         id: record.id,
         domain: record.domain,
@@ -120,10 +200,12 @@ export class UiController {
   }
 
   private async pause(): Promise<void> {
+    if (this.options.publishing) return this.options.publishing.pause();
     await this.options.settings.saveAppSettings({ publishingRunning: false });
   }
 
   private async resume(): Promise<void> {
+    if (this.options.publishing) return this.options.publishing.start();
     const app = await this.options.settings.getAppSettings();
     if (app.storageMode === 'google') {
       if (!app.googleConnected || !app.spreadsheetId) {
@@ -237,10 +319,56 @@ export class UiController {
     await this.options.settings.saveAppSettings({ googleConnected: true });
   }
 
-  private idFrom(payload: unknown): string {
-    const id = (payload as { id?: unknown } | undefined)?.id;
+  private idFrom(payload: unknown, key = 'id'): string {
+    const id = (payload as Record<string, unknown> | undefined)?.[key];
     if (typeof id !== 'string' || !id) throw new Error('Task ID is required');
     return id;
+  }
+
+  private numberFrom(payload: unknown, key: string): number {
+    const value = (payload as Record<string, unknown> | undefined)?.[key];
+    if (!Number.isInteger(value)) throw new Error(`${key} must be an integer`);
+    return value as number;
+  }
+
+  private optionalNumberFrom(
+    payload: unknown,
+    key: string,
+  ): number | undefined {
+    const value = (payload as Record<string, unknown> | undefined)?.[key];
+    return value === undefined ? undefined : this.numberFrom(payload, key);
+  }
+
+  private idsFrom(payload: unknown): string[] {
+    const ids = (payload as { ids?: unknown } | undefined)?.ids;
+    if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string')) {
+      throw new Error('Invalid library record selection');
+    }
+    return ids;
+  }
+
+  private locatorKindFrom(payload: unknown): MirrorLocatorKind {
+    const kind = (
+      payload as { kind?: unknown } | undefined
+    )?.kind;
+    if (kind !== 'search' && kind !== 'submit' && kind !== 'next') {
+      throw new Error('Invalid mirror locator kind');
+    }
+    return kind;
+  }
+
+  private requireCollection(): CollectionController {
+    if (!this.options.collection) {
+      throw new Error('Collection controller is unavailable');
+    }
+    return this.options.collection;
+  }
+
+  private requirePublishing(): PublishingController {
+    if (!this.options.publishing) {
+      throw new Error('Publishing controller is unavailable');
+    }
+    return this.options.publishing;
   }
 
   private async projectForAudit(id: string): Promise<ProjectConfig> {

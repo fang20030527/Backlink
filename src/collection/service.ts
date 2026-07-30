@@ -14,6 +14,7 @@ import type {
   MirrorTabDriver,
 } from './contracts';
 import type {
+  BacklinkLibraryRecord,
   CollectionTask,
   CollectionTaskStatus,
 } from './models';
@@ -113,6 +114,11 @@ export class CollectionService {
   async list(projectId?: string): Promise<CollectionTask[]> {
     const { stores } = await this.resolveStores();
     return stores.collectionTasks.list(projectId);
+  }
+
+  async libraryRecords(projectId?: string): Promise<BacklinkLibraryRecord[]> {
+    const { stores } = await this.resolveStores();
+    return stores.library.list(projectId);
   }
 
   async start(taskId: string, tabId: number): Promise<void> {

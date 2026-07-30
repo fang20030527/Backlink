@@ -9,7 +9,21 @@ const emptySnapshot: UiSnapshot = {
   storageModeSupported: true,
   metrics: { pending: 0, skipped: 0, published: 0 },
   currentTask: null,
-  localData: { queue: 0, published: 0, domains: 0 },
+  localData: {
+    queue: 0,
+    published: 0,
+    domains: 0,
+    collectionTasks: 0,
+    library: 0,
+  },
+  collection: { running: false, tasks: [], selectedTab: null },
+  library: { records: [], defaultState: 'eligible' },
+  publishing: {
+    running: false,
+    rows: [],
+    currentTask: null,
+    metrics: { pending: 0, skipped: 0, published: 0, linkRemoved: 0 },
+  },
   audits: [],
   projects: [],
   settings: {
