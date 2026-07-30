@@ -3,9 +3,7 @@ import {
   AiRequestError,
   toAiDiagnosticDetails,
 } from '../ai/errors';
-import type { CaptureBatchMessage } from '../core/messages';
 import type { BacklinkQueueRow, ProjectConfig } from '../core/models';
-import { Collector } from '../discovery/collector';
 import { Publisher } from '../publish/publisher';
 import { RateLimiter } from '../publish/rate-limit';
 import type {
@@ -18,7 +16,6 @@ import type { AuditRecord, AuditStore } from '../workflow/audits';
 import type { CandidateTabGateway } from './candidate-tab';
 import type { DiagnosticLog } from './diagnostics';
 import type { SettingsStore } from './settings';
-import type { ChromeProviderTab } from './provider-tab';
 import type { ChromeRateLimitStore } from './chrome-storage';
 
 interface WorkflowServiceOptions {
@@ -27,21 +24,16 @@ interface WorkflowServiceOptions {
   settings: SettingsStore;
   audits: AuditStore;
   candidate: CandidateTabGateway;
-  providerTab: ChromeProviderTab;
   diagnostics: DiagnosticLog;
   rateLimitStore: ChromeRateLimitStore;
 }
 
 interface ConfiguredContext {
-  storageKey: string;
   project: ProjectConfig;
-  maxRows: number;
-  maxPages: number;
   stores: WorkflowStores;
 }
 
 export class WorkflowService {
-  private readonly collectors = new Map<string, Collector>();
   private wakePromise: Promise<void> | null = null;
 
   constructor(private readonly options: WorkflowServiceOptions) {}
@@ -60,21 +52,6 @@ export class WorkflowService {
       'skipped',
       { skipReason: 'user_skipped' },
     );
-  }
-
-  async acceptCapture(
-    payload: CaptureBatchMessage['payload'],
-  ): Promise<void> {
-    const configured = await this.configured();
-    if (!configured || configured.project.discoveryProvider !== payload.provider) {
-      return;
-    }
-    await this.collector(configured).acceptBatch(payload.batch);
-    await this.options.diagnostics.add('info', 'capture_accepted', {
-      provider: payload.provider,
-      rows: payload.batch.length,
-      pageUrl: payload.pageUrl,
-    });
   }
 
   wake(): Promise<void> {
@@ -139,7 +116,6 @@ export class WorkflowService {
       clock: () => new Date(),
     });
     await runner.runBatch(10);
-    await this.collector(configured).processNextDiscoveredDomain();
   }
 
   private async recordWorkflowError(
@@ -168,38 +144,9 @@ export class WorkflowService {
     if (!project) return null;
     const resolved = await this.options.stores.forSettings(app);
     return {
-      storageKey: resolved.key,
       project,
-      maxRows: app.maxRows,
-      maxPages: app.maxPages,
       stores: resolved.stores,
     };
-  }
-
-  private collector(context: ConfiguredContext): Collector {
-    const key = [
-      context.storageKey,
-      context.project.id,
-      context.maxRows,
-      context.maxPages,
-    ].join(':');
-    const existing = this.collectors.get(key);
-    if (existing) return existing;
-
-    // Settings are already loaded by configured(); defaults make this sync-safe.
-    const collector = new Collector({
-      queue: context.stores.queue,
-      domains: context.stores.domains,
-      providerTab: this.options.providerTab,
-      projectId: context.project.id,
-      provider: context.project.discoveryProvider,
-      instanceId: this.options.instanceId,
-      maxRows: context.maxRows,
-      maxPages: context.maxPages,
-      clock: () => new Date(),
-    });
-    this.collectors.set(key, collector);
-    return collector;
   }
 
   private commentGenerator(): CommentGenerator {

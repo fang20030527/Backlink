@@ -40,8 +40,11 @@ export interface MirrorChromeApi {
 }
 
 export interface MirrorMessageSender {
-  tab?: { id?: number; url?: string };
-  frameId?: number;
+  tab?: {
+    id?: number | undefined;
+    url?: string | undefined;
+  } | undefined;
+  frameId?: number | undefined;
 }
 
 export interface StartMirrorCaptureInput {

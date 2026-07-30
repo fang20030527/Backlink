@@ -15,6 +15,7 @@ const ALLOWED_TRANSITIONS: Record<
   ]),
   paused: new Set(['collecting', 'probing', 'stopped']),
   probing: new Set([
+    'collecting',
     'paused',
     'completed',
     'needs_attention',

@@ -1,4 +1,5 @@
-import { capturedBacklinkSchema } from '../src/capture/contracts';
+import type { MirrorCaptureEnvelope } from '../src/capture/contracts';
+import { CollectionService } from '../src/collection/service';
 import { LocalDatabase } from '../src/local/database';
 import { GoogleAuth } from '../src/platform/chrome';
 import {
@@ -7,7 +8,12 @@ import {
 } from '../src/platform/chrome-storage';
 import { CandidateTabGateway } from '../src/platform/candidate-tab';
 import { DiagnosticLog } from '../src/platform/diagnostics';
-import { ChromeProviderTab } from '../src/platform/provider-tab';
+import { MirrorProfileStore } from '../src/platform/mirror-locators';
+import {
+  ChromeMirrorTabDriver,
+  type MirrorChromeApi,
+} from '../src/platform/mirror-tab';
+import { MirrorSessionStore } from '../src/platform/mirror-session-store';
 import { SettingsStore } from '../src/platform/settings';
 import { UiController } from '../src/platform/ui-controller';
 import { WorkflowService } from '../src/platform/workflow-service';
@@ -17,7 +23,8 @@ import {
 import { GoogleSheetsApi, GoogleSheetsClient } from '../src/sheets/client';
 import { AuditStore } from '../src/workflow/audits';
 
-const RECOVERY_ALARM = 'backlink-workflow-recovery';
+const COLLECTION_RECOVERY_ALARM = 'backlink-collection-recovery';
+const PUBLISHING_RECOVERY_ALARM = 'backlink-publishing-recovery';
 const INSTANCE_ID_KEY = 'installationInstanceId';
 
 async function installationInstanceId(): Promise<string> {
@@ -38,17 +45,31 @@ async function createRuntime() {
   const stores = new RuntimeWorkflowStoreProvider(api, localDatabase);
   const candidate = new CandidateTabGateway();
   const diagnostics = new DiagnosticLog(new ChromeDiagnosticStorage());
+  const sessions = new MirrorSessionStore(chrome.storage.local);
+  const mirror = new ChromeMirrorTabDriver(
+    chrome as unknown as MirrorChromeApi,
+    sessions,
+    new MirrorProfileStore(chrome.storage.local),
+  );
   const workflow = new WorkflowService({
     instanceId: await installationInstanceId(),
     stores,
     settings,
     audits,
     candidate,
-    providerTab: new ChromeProviderTab(),
     diagnostics,
     rateLimitStore: new ChromeRateLimitStore(),
   });
+  const collection = new CollectionService({
+    stores,
+    settings,
+    mirror,
+    sessions,
+    candidate,
+    diagnostics,
+  });
   return {
+    collection,
     diagnostics,
     workflow,
     ui: new UiController({
@@ -64,45 +85,40 @@ async function createRuntime() {
   };
 }
 
-function capturePayload(message: unknown) {
-  const input = message as {
-    type?: unknown;
-    payload?: {
-      provider?: unknown;
-      batch?: unknown;
-      pageUrl?: unknown;
-    };
-  };
-  if (input.type !== 'CAPTURE_BATCH' || !input.payload) return null;
+function mirrorCapture(message: unknown): MirrorCaptureEnvelope | null {
+  if (!message || typeof message !== 'object') return null;
+  const input = message as Record<string, unknown>;
   if (
-    input.payload.provider !== 'ahrefs'
-    && input.payload.provider !== 'semrush'
+    input.type !== 'MIRROR_CAPTURE'
+    || typeof input.taskId !== 'string'
+    || typeof input.sessionId !== 'string'
+    || typeof input.origin !== 'string'
+    || typeof input.endpoint !== 'string'
+    || !Object.hasOwn(input, 'json')
   ) return null;
-  const provider: 'ahrefs' | 'semrush' = input.payload.provider;
-  if (typeof input.payload.pageUrl !== 'string') return null;
-  const batch = capturedBacklinkSchema.array().max(5_000)
-    .safeParse(input.payload.batch);
-  return batch.success
-    ? {
-      provider,
-      batch: batch.data,
-      pageUrl: input.payload.pageUrl,
-    }
-    : null;
+  return input as unknown as MirrorCaptureEnvelope;
 }
 
 export default defineBackground(() => {
   void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
-  void chrome.alarms.create(RECOVERY_ALARM, { periodInMinutes: 1 });
+  void chrome.alarms.create(COLLECTION_RECOVERY_ALARM, {
+    periodInMinutes: 1,
+  });
+  void chrome.alarms.create(PUBLISHING_RECOVERY_ALARM, {
+    periodInMinutes: 1,
+  });
   const runtime = createRuntime();
 
   chrome.runtime.onMessage.addListener(async (message, sender) => {
     const services = await runtime;
     try {
-      const capture = capturePayload(message);
+      const capture = mirrorCapture(message);
       if (capture) {
-        await services.workflow.acceptCapture(capture);
-        return { ok: true };
+        const accepted = await services.collection.acceptCapture(
+          capture,
+          sender,
+        );
+        return { ok: accepted };
       }
       if (
         message?.type === 'UI_ACTION'
@@ -122,8 +138,11 @@ export default defineBackground(() => {
   });
 
   chrome.alarms.onAlarm.addListener((alarm) => {
-    if (alarm.name === RECOVERY_ALARM) {
+    if (alarm.name === PUBLISHING_RECOVERY_ALARM) {
       void runtime.then(({ workflow }) => workflow.wake());
+    }
+    if (alarm.name === COLLECTION_RECOVERY_ALARM) {
+      void runtime.then(({ collection }) => collection.wake());
     }
   });
 });
