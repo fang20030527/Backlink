@@ -1,4 +1,11 @@
-import type { SkipReason } from '../core/models';
+import type { LinkPlacement, SkipReason } from '../core/models';
+
+export interface CandidateProbePolicy {
+  allowBodyLinkFallback: boolean;
+  requireRecentComment: boolean;
+  maxCommentAgeYears: number;
+  now: string;
+}
 
 export interface CommentFormMap {
   adapter: 'wordpress' | 'generic';
@@ -6,7 +13,7 @@ export interface CommentFormMap {
   selectors: {
     author: string;
     email: string;
-    website: string;
+    website: string | null;
     comment: string;
     submit: string;
   };
@@ -20,6 +27,8 @@ export interface CandidateAnalysis {
   language: string;
   existingComments: string[];
   discoveredDomains: string[];
+  latestCommentAt: string;
+  linkPlacement: LinkPlacement | '';
   form: CommentFormMap | null;
 }
 

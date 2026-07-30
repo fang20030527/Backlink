@@ -1,4 +1,8 @@
-import type { CandidateAnalysis, CommentFormMap } from '../candidate/contracts';
+import type {
+  CandidateAnalysis,
+  CandidateProbePolicy,
+  CommentFormMap,
+} from '../candidate/contracts';
 import type { CommentFormValues } from '../candidate/page-operations';
 import type { PublishingPage } from '../publish/publisher';
 import type { SubmissionSignals } from '../publish/verify';
@@ -60,17 +64,40 @@ class ChromePublishingPage implements PublishingPage {
 export class CandidateTabGateway {
   private readonly sessions = new Map<string, ChromePublishingPage>();
 
-  async analyze(url: string): Promise<CandidateAnalysis> {
+  async analyze(
+    url: string,
+    policy?: CandidateProbePolicy,
+  ): Promise<CandidateAnalysis> {
     const tab = await chrome.tabs.create({ url, active: false });
     if (tab.id === undefined) throw new Error('Chrome did not create a candidate tab');
     await waitForComplete(tab.id);
     await injectCandidateScript(tab.id);
     const analysis = await chrome.tabs.sendMessage(
       tab.id,
-      { type: 'ANALYZE_CANDIDATE' },
+      { type: 'ANALYZE_CANDIDATE', policy },
     ) as CandidateAnalysis;
     this.sessions.set(url, new ChromePublishingPage(tab.id));
     return analysis;
+  }
+
+  async probe(
+    url: string,
+    policy: CandidateProbePolicy,
+  ): Promise<CandidateAnalysis> {
+    const tab = await chrome.tabs.create({ url, active: false });
+    if (tab.id === undefined) {
+      throw new Error('Chrome did not create a candidate probe tab');
+    }
+    try {
+      await waitForComplete(tab.id);
+      await injectCandidateScript(tab.id);
+      return await chrome.tabs.sendMessage(tab.id, {
+        type: 'ANALYZE_CANDIDATE',
+        policy,
+      }) as CandidateAnalysis;
+    } finally {
+      await chrome.tabs.remove(tab.id).catch(() => undefined);
+    }
   }
 
   pageFor(url: string): PublishingPage {

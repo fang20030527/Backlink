@@ -1,6 +1,10 @@
 import { normalizeDomain } from '../core/normalize';
 import type { SkipReason } from '../core/models';
-import type { CandidateAnalysis, CommentFormMap } from './contracts';
+import type {
+  CandidateAnalysis,
+  CandidateProbePolicy,
+  CommentFormMap,
+} from './contracts';
 import { genericCommentAdapter } from './forms/generic';
 import { wordpressCommentAdapter } from './forms/wordpress';
 
@@ -10,6 +14,8 @@ const EMPTY_CONTEXT = {
   language: 'und',
   existingComments: [],
   discoveredDomains: [],
+  latestCommentAt: '',
+  linkPlacement: '',
   form: null,
 } satisfies Omit<CandidateAnalysis, 'publishable' | 'skipReason'>;
 
@@ -55,8 +61,55 @@ function mapCommentForm(
 function hasWebsiteField(form: HTMLFormElement): boolean {
   return Boolean(form.querySelector(
     'input[type="url"], input[autocomplete="url"], '
-    + 'input[name="url"], input[name="website"]',
+    + 'input[name="url"], input[name="website"], input#url',
   ));
+}
+
+function commentDateValue(element: Element): string {
+  return (
+    element.getAttribute('datetime')
+    ?? element.getAttribute('content')
+    ?? cleanText(element.textContent)
+  );
+}
+
+function extractLatestCommentAt(document: Document): string {
+  const dates: number[] = [];
+  const containers = document.querySelectorAll(
+    '.comment, [itemprop="comment"], li[id^="comment-"], '
+    + '.comment-list > li, #comments li',
+  );
+  for (const container of containers) {
+    for (const element of container.querySelectorAll(
+      'time[datetime], [itemprop="dateCreated"], '
+      + '.comment-date, .comment-metadata time',
+    )) {
+      const parsed = Date.parse(commentDateValue(element));
+      if (!Number.isNaN(parsed)) dates.push(parsed);
+    }
+  }
+  if (dates.length === 0) return '';
+  return new Date(Math.max(...dates)).toISOString();
+}
+
+function recentCommentDecision(
+  comments: string[],
+  latestCommentAt: string,
+  policy: CandidateProbePolicy,
+): SkipReason | '' {
+  if (!policy.requireRecentComment) return '';
+  if (comments.length === 0) return 'no_comments';
+  if (!latestCommentAt) return 'comment_activity_unknown';
+  const now = new Date(policy.now);
+  const latest = new Date(latestCommentAt);
+  if (Number.isNaN(now.getTime()) || Number.isNaN(latest.getTime())) {
+    return 'comment_activity_unknown';
+  }
+  const cutoff = new Date(now);
+  cutoff.setUTCFullYear(
+    cutoff.getUTCFullYear() - Math.max(0, policy.maxCommentAgeYears),
+  );
+  return latest.getTime() < cutoff.getTime() ? 'comments_inactive' : '';
 }
 
 function extractComments(document: Document): string[] {
@@ -85,7 +138,19 @@ function extractDiscoveredDomains(document: Document): string[] {
   return [...domains];
 }
 
-export function analyzeCandidate(document: Document): CandidateAnalysis {
+export function defaultCandidateProbePolicy(): CandidateProbePolicy {
+  return {
+    allowBodyLinkFallback: false,
+    requireRecentComment: true,
+    maxCommentAgeYears: 2,
+    now: new Date().toISOString(),
+  };
+}
+
+export function analyzeCandidate(
+  document: Document,
+  policy = defaultCandidateProbePolicy(),
+): CandidateAnalysis {
   if (
     document.querySelector('form[action*="login" i], #loginform, input[type="password"]')
   ) {
@@ -102,10 +167,21 @@ export function analyzeCandidate(document: Document): CandidateAnalysis {
 
   const form = findCommentForm(document);
   if (!form) return skipped('no_comment_form');
-  if (!hasWebsiteField(form)) return skipped('no_website_field');
+  const websiteField = hasWebsiteField(form);
+  if (!websiteField && !policy.allowBodyLinkFallback) {
+    return skipped('no_website_field');
+  }
 
   const formMap = mapCommentForm(document, form);
   if (!formMap) return skipped('unsupported_form');
+  const existingComments = extractComments(document);
+  const latestCommentAt = extractLatestCommentAt(document);
+  const activitySkip = recentCommentDecision(
+    existingComments,
+    latestCommentAt,
+    policy,
+  );
+  if (activitySkip) return skipped(activitySkip);
 
   const article = document.querySelector('article, main');
   const title = cleanText(
@@ -120,8 +196,12 @@ export function analyzeCandidate(document: Document): CandidateAnalysis {
     title,
     text: cleanText(article?.textContent).slice(0, 8_000),
     language: document.documentElement.lang || 'und',
-    existingComments: extractComments(document),
+    existingComments,
     discoveredDomains: extractDiscoveredDomains(document),
+    latestCommentAt,
+    linkPlacement: websiteField
+      ? 'website_field'
+      : 'body_link_fallback',
     form: formMap,
   };
 }

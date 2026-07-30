@@ -59,6 +59,8 @@ const skippedAnalysis: CandidateAnalysis = {
   language: 'und',
   existingComments: [],
   discoveredDomains: [],
+  latestCommentAt: '',
+  linkPlacement: '',
   form: null,
 };
 
@@ -70,6 +72,8 @@ const validAnalysis: CandidateAnalysis = {
   language: 'en',
   existingComments: [],
   discoveredDomains: ['player.example'],
+  latestCommentAt: '2026-01-20T00:00:00.000Z',
+  linkPlacement: 'website_field',
   form: {
     adapter: 'wordpress',
     confidence: 1,

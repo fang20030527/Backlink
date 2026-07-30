@@ -51,7 +51,7 @@ export const genericCommentAdapter: CommentFormAdapter = {
       'input[type="submit"]',
     ]);
 
-    if (!author || !email || !website || !comment || !submit) return null;
+    if (!author || !email || !comment || !submit) return null;
     return {
       adapter: 'generic',
       confidence: 0.96,

@@ -32,7 +32,9 @@ export function fillCommentForm(
 ): void {
   fillField(document, form.selectors.author, values.author);
   fillField(document, form.selectors.email, values.email);
-  fillField(document, form.selectors.website, values.website);
+  if (form.selectors.website) {
+    fillField(document, form.selectors.website, values.website);
+  }
   fillField(document, form.selectors.comment, values.comment);
 }
 

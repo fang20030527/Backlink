@@ -1,5 +1,8 @@
 import { analyzeCandidate } from '../src/candidate/analyze';
-import type { CommentFormMap } from '../src/candidate/contracts';
+import type {
+  CandidateProbePolicy,
+  CommentFormMap,
+} from '../src/candidate/contracts';
 import {
   clickCommentSubmit,
   fillCommentForm,
@@ -7,7 +10,7 @@ import {
 } from '../src/candidate/page-operations';
 
 type CandidateMessage =
-  | { type: 'ANALYZE_CANDIDATE' }
+  | { type: 'ANALYZE_CANDIDATE'; policy?: CandidateProbePolicy }
   | { type: 'FILL_COMMENT'; form: CommentFormMap; values: CommentFormValues }
   | { type: 'SUBMIT_COMMENT'; form: CommentFormMap }
   | { type: 'SNAPSHOT_SUBMISSION_SIGNALS' };
@@ -41,7 +44,7 @@ export default defineContentScript({
 
     chrome.runtime.onMessage.addListener((message: CandidateMessage) => {
       if (message.type === 'ANALYZE_CANDIDATE') {
-        return Promise.resolve(analyzeCandidate(document));
+        return Promise.resolve(analyzeCandidate(document, message.policy));
       }
       if (message.type === 'FILL_COMMENT') {
         fillCommentForm(document, message.form, message.values);

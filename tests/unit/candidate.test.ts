@@ -2,11 +2,19 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { analyzeCandidate } from '../../src/candidate/analyze';
+import type { CandidateProbePolicy } from '../../src/candidate/contracts';
 import { fillCommentForm } from '../../src/candidate/page-operations';
 
 function parse(html: string): Document {
   return new DOMParser().parseFromString(html, 'text/html');
 }
+
+const policy: CandidateProbePolicy = {
+  allowBodyLinkFallback: true,
+  requireRecentComment: true,
+  maxCommentAgeYears: 2,
+  now: '2026-07-30T00:00:00.000Z',
+};
 
 describe('candidate filtering', () => {
   it.each([
@@ -41,7 +49,10 @@ describe('candidate filtering', () => {
       'no_website_field',
     ],
   ])('marks %s as a normal skip', (_name, html, skipReason) => {
-    expect(analyzeCandidate(parse(html))).toMatchObject({
+    expect(analyzeCandidate(parse(html), {
+      ...policy,
+      allowBodyLinkFallback: false,
+    })).toMatchObject({
       publishable: false,
       skipReason,
     });
@@ -55,7 +66,7 @@ describe('WordPress candidate analysis', () => {
       'utf8',
     );
 
-    expect(analyzeCandidate(parse(html))).toEqual({
+    expect(analyzeCandidate(parse(html), policy)).toEqual({
       publishable: true,
       skipReason: '',
       title: 'Planning Better Puzzle Moves',
@@ -63,6 +74,8 @@ describe('WordPress candidate analysis', () => {
       language: 'en',
       existingComments: ['I also check the corners before each move.'],
       discoveredDomains: ['player.example'],
+      latestCommentAt: '2026-01-20T00:00:00.000Z',
+      linkPlacement: 'website_field',
       form: {
         adapter: 'wordpress',
         confidence: 1,
@@ -83,7 +96,7 @@ describe('WordPress candidate analysis', () => {
       'utf8',
     );
     const document = parse(html);
-    const analysis = analyzeCandidate(document);
+    const analysis = analyzeCandidate(document, policy);
     const form = document.querySelector('form')!;
     let submitted = false;
     form.addEventListener('submit', () => { submitted = true; });
@@ -99,5 +112,79 @@ describe('WordPress candidate analysis', () => {
     expect((document.querySelector('#comment') as HTMLTextAreaElement).value)
       .toBe('A relevant comment.');
     expect(submitted).toBe(false);
+  });
+
+  it('supports one body-link fallback when the website field is absent', () => {
+    const html = readFileSync(resolve(
+      process.cwd(),
+      'tests/fixtures/wordpress-comment-no-website.html',
+    ), 'utf8');
+
+    const result = analyzeCandidate(parse(html), policy);
+
+    expect(result).toMatchObject({
+      publishable: true,
+      latestCommentAt: '2026-02-01T00:00:00.000Z',
+      linkPlacement: 'body_link_fallback',
+      form: {
+        selectors: { website: null },
+      },
+    });
+  });
+
+  it.each([
+    [
+      'no comments',
+      `<form id="commentform">
+        <input id="author"><input id="email">
+        <input id="url"><textarea id="comment"></textarea>
+        <button id="submit"></button>
+      </form>`,
+      'no_comments',
+    ],
+    [
+      'unparseable date',
+      `<div class="comment">
+        <time datetime="not-a-date">Yesterday</time>
+        <div class="comment-content">Comment</div>
+      </div>
+      <form id="commentform">
+        <input id="author"><input id="email">
+        <input id="url"><textarea id="comment"></textarea>
+        <button id="submit"></button>
+      </form>`,
+      'comment_activity_unknown',
+    ],
+    [
+      'older than two calendar years',
+      readFileSync(resolve(
+        process.cwd(),
+        'tests/fixtures/wordpress-comment-stale.html',
+      ), 'utf8'),
+      'comments_inactive',
+    ],
+  ])('rejects %s', (_label, html, reason) => {
+    expect(analyzeCandidate(parse(html), policy)).toMatchObject({
+      publishable: false,
+      skipReason: reason,
+    });
+  });
+
+  it('does not fill a missing optional website field', () => {
+    const html = readFileSync(resolve(
+      process.cwd(),
+      'tests/fixtures/wordpress-comment-no-website.html',
+    ), 'utf8');
+    const document = parse(html);
+    const analysis = analyzeCandidate(document, policy);
+
+    expect(() => fillCommentForm(document, analysis.form!, {
+      author: 'Alex',
+      email: 'alex@example.com',
+      website: 'https://games.example/',
+      comment: 'A relevant comment.',
+    })).not.toThrow();
+    expect((document.querySelector('#comment') as HTMLTextAreaElement).value)
+      .toBe('A relevant comment.');
   });
 });
