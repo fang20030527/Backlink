@@ -10,7 +10,7 @@
     "build:edge": "wxt build -b edge",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "GOOGLE_OAUTH_CLIENT_ID=test.apps.googleusercontent.com wxt build && playwright test",
+    "test:e2e": "GOOGLE_OAUTH_CLIENT_ID=test.apps.googleusercontent.com ALLOW_TEST_GOOGLE_OAUTH_CLIENT_ID=true wxt build && playwright test",
     "check": "tsc --noEmit && vitest run && wxt build"
   },
   "dependencies": {

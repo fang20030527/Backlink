@@ -13,6 +13,9 @@ npm install
 GOOGLE_OAUTH_CLIENT_ID=你的客户端ID npm run build
 ```
 
+普通构建会拒绝测试 OAuth Client ID。只有自动化测试命令可以同时设置
+`ALLOW_TEST_GOOGLE_OAUTH_CLIENT_ID=true`。
+
 Google OAuth 配置步骤：
 
 1. 在 Google Cloud 中启用 Google Sheets API。
@@ -49,9 +52,13 @@ Google OAuth 配置步骤：
 ## 验证与打包
 
 ```bash
-GOOGLE_OAUTH_CLIENT_ID=test.apps.googleusercontent.com npm run check
+GOOGLE_OAUTH_CLIENT_ID=test.apps.googleusercontent.com \
+  ALLOW_TEST_GOOGLE_OAUTH_CLIENT_ID=true \
+  npm run check
 npm run test:e2e
-GOOGLE_OAUTH_CLIENT_ID=test.apps.googleusercontent.com npm run build:edge
+GOOGLE_OAUTH_CLIENT_ID=test.apps.googleusercontent.com \
+  ALLOW_TEST_GOOGLE_OAUTH_CLIENT_ID=true \
+  npm run build:edge
 ```
 
 E2E 只使用虚构域名和本地/路由夹具，不调用真实 Sheets、AI 服务，也不会向第三方网站提交评论。发布前仍应在你自己的测试站点上完成一次只读采集和半自动填表冒烟测试。

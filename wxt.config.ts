@@ -1,10 +1,7 @@
 import { defineConfig } from 'wxt';
+import { requireGoogleOAuthClientId } from './src/platform/oauth-build';
 
-const googleOAuthClientId = process.env.GOOGLE_OAUTH_CLIENT_ID;
-
-if (!googleOAuthClientId) {
-  throw new Error('GOOGLE_OAUTH_CLIENT_ID is required to build the extension');
-}
+const googleOAuthClientId = requireGoogleOAuthClientId(process.env);
 
 export default defineConfig({
   modules: ['@wxt-dev/module-react'],
