@@ -19,6 +19,37 @@ describe('Google OAuth', () => {
     expect(identity.getAuthToken).toHaveBeenCalledWith({ interactive: false });
     expect(identity.removeCachedAuthToken).toHaveBeenCalledWith({ token: 'token-1' });
   });
+
+  it('reports a missing Chrome Identity token safely', async () => {
+    const identity: IdentityApi = {
+      getAuthToken: vi.fn().mockResolvedValue({}),
+      removeCachedAuthToken: vi.fn(),
+    };
+
+    await expect(new GoogleAuth(identity).getToken(true))
+      .rejects.toThrow('Google 授权未返回访问令牌');
+  });
+
+  it.each([
+    ['The user did not approve access.', 'Google 授权已取消'],
+    [
+      'Invalid OAuth2 Client ID',
+      'OAuth Client ID 无效或未绑定当前扩展',
+    ],
+    [
+      'Unexpected identity failure containing user@example.com',
+      'Google 授权失败，请检查 OAuth 配置后重试',
+    ],
+  ])('normalizes Chrome Identity error %s', async (message, expected) => {
+    const identity: IdentityApi = {
+      getAuthToken: vi.fn().mockRejectedValue(new Error(message)),
+      removeCachedAuthToken: vi.fn(),
+    };
+
+    const result = new GoogleAuth(identity).getToken(true);
+    await expect(result).rejects.toThrow(expected);
+    await expect(result).rejects.not.toThrow('user@example.com');
+  });
 });
 
 describe('Google Sheets authentication', () => {

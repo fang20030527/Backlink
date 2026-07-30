@@ -78,4 +78,26 @@ describe('UI settings boundary', () => {
     expect((await settings.getAppSettings()).aiApiKey)
       .toBe('stored-test-secret');
   });
+
+  it('does not mark Google connected when Spreadsheet setup fails', async () => {
+    const settings = new SettingsStore(new MemoryStorageArea());
+    await settings.saveAppSettings({ spreadsheetId: 'sheet-1' });
+    const controller = new UiController({
+      auth: { getToken: vi.fn().mockResolvedValue('token-1') } as never,
+      api: {
+        getSpreadsheet: vi.fn().mockRejectedValue(
+          new Error('Spreadsheet 无法访问'),
+        ),
+      } as never,
+      settings,
+      audits: {} as never,
+      candidate: {} as never,
+      workflow: {} as never,
+      diagnostics: {} as never,
+    });
+
+    await expect(controller.dispatch('connectGoogle'))
+      .rejects.toThrow('Spreadsheet 无法访问');
+    expect((await settings.getAppSettings()).googleConnected).toBe(false);
+  });
 });

@@ -113,6 +113,85 @@ describe('Side Panel workflow', () => {
     ));
   });
 
+  it('shows save progress, blocks duplicates, and reports success', async () => {
+    const api = fakeApi();
+    let finishSave!: () => void;
+    api.saveSettings = vi.fn(() => new Promise<void>((resolve) => {
+      finishSave = resolve;
+    }));
+    render(<App api={api} />);
+    await screen.findByText('1,284');
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+
+    fireEvent.change(screen.getByLabelText('AI API Key'), {
+      target: { value: 'local-test-secret' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '保存设置' }));
+
+    const pending = screen.getByRole('button', { name: '保存中…' });
+    expect(pending).toBeDisabled();
+    fireEvent.click(pending);
+    expect(api.saveSettings).toHaveBeenCalledOnce();
+
+    finishSave();
+    expect(await screen.findByRole('status')).toHaveTextContent('设置已保存');
+    expect(screen.getByLabelText('AI API Key')).toHaveValue('');
+    expect(screen.getByLabelText('AI API Key'))
+      .toHaveAttribute('placeholder', '已保存；留空则不修改');
+  });
+
+  it('shows a save error and preserves form input', async () => {
+    const api = fakeApi();
+    api.saveSettings = vi.fn().mockRejectedValue(new Error('保存请求失败'));
+    render(<App api={api} />);
+    await screen.findByText('1,284');
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+
+    fireEvent.change(screen.getByLabelText('Spreadsheet ID'), {
+      target: { value: 'sheet-kept-for-retry' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '保存设置' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('保存请求失败');
+    expect(screen.getByLabelText('Spreadsheet ID'))
+      .toHaveValue('sheet-kept-for-retry');
+  });
+
+  it('shows Google connection progress and success', async () => {
+    const api = fakeApi();
+    let finishConnect!: () => void;
+    api.connectGoogle = vi.fn(() => new Promise<void>((resolve) => {
+      finishConnect = resolve;
+    }));
+    render(<App api={api} />);
+    await screen.findByText('1,284');
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+
+    fireEvent.click(screen.getByRole('button', { name: '连接 Google' }));
+    expect(screen.getByRole('button', { name: '连接中…' })).toBeDisabled();
+    finishConnect();
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Google 已连接');
+    expect(screen.getByText('已连接')).toBeVisible();
+    expect(screen.getByRole('button', { name: '重新授权' })).toBeVisible();
+  });
+
+  it('shows a Google connection failure', async () => {
+    const api = fakeApi();
+    api.connectGoogle = vi.fn().mockRejectedValue(
+      new Error('OAuth Client ID 无效或未绑定当前扩展'),
+    );
+    render(<App api={api} />);
+    await screen.findByText('1,284');
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+    fireEvent.click(screen.getByRole('button', { name: '连接 Google' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'OAuth Client ID 无效或未绑定当前扩展',
+    );
+    expect(screen.getByText('未连接')).toBeVisible();
+  });
+
   it('applies the EvoLink preset in the project form', async () => {
     const api = fakeApi();
     render(<App api={api} />);

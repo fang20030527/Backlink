@@ -4,12 +4,24 @@ import {
   getAiProviderPreset,
 } from '../../ai/providers';
 import type { UiApi, UiSnapshot } from '../api';
+import { useAsyncAction } from '../hooks/useAsyncAction';
 
 export function SettingsPage({
   api,
   snapshot,
 }: { api: UiApi; snapshot: UiSnapshot }) {
   const [settings, setSettings] = useState(snapshot.settings);
+  const saveAction = useAsyncAction('设置已保存');
+  const googleAction = useAsyncAction('Google 已连接');
+  const saveSettings = async () => {
+    const saved = await saveAction.run(() => api.saveSettings(settings));
+    if (!saved) return;
+    setSettings((current) => ({
+      ...current,
+      aiApiKey: '',
+      hasAiApiKey: current.hasAiApiKey || Boolean(current.aiApiKey.trim()),
+    }));
+  };
   const updateProvider = (
     provider: UiSnapshot['settings']['aiProvider'],
   ) => {
@@ -22,6 +34,11 @@ export function SettingsPage({
         : {}),
     }));
   };
+  const connectGoogle = async () => {
+    const connected = await googleAction.run(() => api.connectGoogle());
+    if (!connected) return;
+    setSettings((current) => ({ ...current, googleConnected: true }));
+  };
   return (
     <section className="page" aria-labelledby="settings-title">
       <header className="page-heading">
@@ -30,13 +47,29 @@ export function SettingsPage({
       <div className="connection-card">
         <span>Google Sheets</span>
         <strong>{settings.googleConnected ? '已连接' : '未连接'}</strong>
-        <button className="text-button" onClick={() => void api.connectGoogle()}>
-          {settings.googleConnected ? '重新授权' : '连接 Google'}
+        <button
+          className="text-button"
+          disabled={googleAction.status === 'pending'}
+          onClick={() => void connectGoogle()}
+        >
+          {googleAction.status === 'pending'
+            ? '连接中…'
+            : settings.googleConnected
+              ? '重新授权'
+              : '连接 Google'}
         </button>
+        {googleAction.message && (
+          <p
+            className={`action-feedback action-feedback--${googleAction.status}`}
+            role={googleAction.status === 'error' ? 'alert' : 'status'}
+          >
+            {googleAction.message}
+          </p>
+        )}
       </div>
       <form className="stack-form" onSubmit={(event) => {
         event.preventDefault();
-        void api.saveSettings(settings);
+        void saveSettings();
       }}>
         <label>Spreadsheet ID<input value={settings.spreadsheetId} onChange={(e) => setSettings({ ...settings, spreadsheetId: e.target.value })} /></label>
         <label>AI 提供方
@@ -68,7 +101,21 @@ export function SettingsPage({
           <label>最多行数<input type="number" min="1" value={settings.maxRows} onChange={(e) => setSettings({ ...settings, maxRows: Number(e.target.value) })} /></label>
           <label>最多页数<input type="number" min="1" value={settings.maxPages} onChange={(e) => setSettings({ ...settings, maxPages: Number(e.target.value) })} /></label>
         </div>
-        <button className="button button--primary" type="submit">保存设置</button>
+        <button
+          className="button button--primary"
+          type="submit"
+          disabled={saveAction.status === 'pending'}
+        >
+          {saveAction.status === 'pending' ? '保存中…' : '保存设置'}
+        </button>
+        {saveAction.message && (
+          <p
+            className={`action-feedback action-feedback--${saveAction.status}`}
+            role={saveAction.status === 'error' ? 'alert' : 'status'}
+          >
+            {saveAction.message}
+          </p>
+        )}
         <button className="button button--ghost" type="button" onClick={() => void api.exportDiagnostics()}>导出脱敏诊断</button>
       </form>
     </section>

@@ -171,6 +171,20 @@ textarea:focus, input:focus, select:focus { border-color: var(--ink); box-shadow
 .stack-form { display: grid; gap: 13px; }
 .stack-form textarea { min-height: 76px; resize: vertical; }
 .field-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+.action-feedback {
+  margin: 0;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.action-feedback--success { color: #315d00; }
+.action-feedback--error { color: #a32112; }
+
+button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
 .connection-card {
   display: grid;
   grid-template-columns: 1fr auto;
@@ -182,6 +196,7 @@ textarea:focus, input:focus, select:focus { border-color: var(--ink); box-shadow
   color: white;
 }
 .connection-card span { color: #aaa99f; font-size: 11px; }
+.connection-card .action-feedback { grid-column: 1 / -1; }
 .text-button { grid-column: 2; border: 0; background: transparent; color: var(--acid); font-size: 11px; }
 .project-new { grid-column: auto; align-self: start; color: var(--ink); }
 .project-picker { display: grid; gap: 6px; margin-bottom: 14px; color: var(--muted); font-size: 11px; font-weight: 700; }

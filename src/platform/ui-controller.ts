@@ -199,10 +199,11 @@ export class UiController {
 
   private async connectGoogle(): Promise<void> {
     await this.options.auth.getToken(true);
-    const app = await this.options.settings.saveAppSettings({
-      googleConnected: true,
-    });
-    if (app.spreadsheetId) await ensureSchema(this.options.api, app.spreadsheetId);
+    const app = await this.options.settings.getAppSettings();
+    if (app.spreadsheetId) {
+      await ensureSchema(this.options.api, app.spreadsheetId);
+    }
+    await this.options.settings.saveAppSettings({ googleConnected: true });
   }
 
   private idFrom(payload: unknown): string {
