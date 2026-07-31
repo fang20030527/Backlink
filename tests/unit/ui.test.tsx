@@ -173,6 +173,7 @@ function fakeApi(): UiApi {
     saveProject: vi.fn().mockResolvedValue(undefined),
     selectProject: vi.fn().mockResolvedValue(undefined),
     saveSettings: vi.fn().mockResolvedValue(undefined),
+    reloadExtension: vi.fn(),
     connectGoogle: vi.fn().mockResolvedValue(undefined),
     exportLocalExcel: vi.fn().mockResolvedValue(undefined),
     exportDiagnostics: vi.fn().mockResolvedValue(undefined),
@@ -243,6 +244,8 @@ describe('Side Panel workflow', () => {
 
   it('keeps settings usable when a previous background returns a legacy snapshot', async () => {
     const api = fakeApi();
+    const reloadExtension = vi.fn();
+    Object.assign(api, { reloadExtension });
     const {
       localData: _localData,
       storageModeSupported: _storageModeSupported,
@@ -268,6 +271,37 @@ describe('Side Panel workflow', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(
       '当前扩展后台版本不支持本地存储',
     );
+    fireEvent.click(screen.getByRole('button', { name: '重新加载插件' }));
+    expect(reloadExtension).toHaveBeenCalledOnce();
+  });
+
+  it('opens a project returned by a previous background version', async () => {
+    const api = fakeApi();
+    const currentProject = snapshot.projects[0];
+    if (!currentProject) throw new Error('Expected a project fixture');
+    const {
+      collectionMaxRows: _collectionMaxRows,
+      collectionMaxPages: _collectionMaxPages,
+      allowBodyLinkFallback: _allowBodyLinkFallback,
+      extraSpamDomainTokens: _extraSpamDomainTokens,
+      ...legacyProject
+    } = currentProject;
+    api.getSnapshot = vi.fn().mockResolvedValue({
+      ...snapshot,
+      projects: [legacyProject],
+    } as unknown as UiSnapshot);
+    render(<App api={api} />);
+    await screen.findByRole('heading', { name: '外链采集' });
+
+    fireEvent.click(screen.getByRole('button', { name: '项目' }));
+
+    expect(screen.getByRole('heading', { name: '推广项目' })).toBeVisible();
+    expect(screen.getByLabelText('默认采集行数')).toHaveValue(1_000);
+    expect(screen.getByLabelText('默认采集页数')).toHaveValue(20);
+    expect(screen.getByLabelText(
+      '无网站字段时，允许在评论正文中加入一个链接',
+    )).toBeChecked();
+    expect(screen.getByLabelText('额外垃圾域名关键词')).toHaveValue('');
   });
 
   it('reauthorizes Google directly from a failed initial snapshot', async () => {

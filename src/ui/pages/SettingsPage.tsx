@@ -80,9 +80,16 @@ export function SettingsPage({
           </select>
         </label>
         {!snapshot.storageModeSupported && (
-          <p className="action-feedback action-feedback--error" role="alert">
-            当前扩展后台版本不支持本地存储，请在扩展管理页重新加载插件。
-          </p>
+          <div className="action-feedback action-feedback--error" role="alert">
+            <p>当前扩展后台版本不支持本地存储。</p>
+            <button
+              type="button"
+              className="text-button"
+              onClick={() => api.reloadExtension()}
+            >
+              重新加载插件
+            </button>
+          </div>
         )}
         {settings.storageMode === 'google' ? (
           <>

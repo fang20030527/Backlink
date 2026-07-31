@@ -22,6 +22,18 @@ const tabs = [
   { id: 'settings', label: '设置', mark: '05' },
 ] satisfies Array<{ id: TabId; label: string; mark: string }>;
 
+function normalizeProject(
+  project: UiSnapshot['projects'][number],
+): UiSnapshot['projects'][number] {
+  return {
+    ...project,
+    collectionMaxRows: project.collectionMaxRows ?? 1_000,
+    collectionMaxPages: project.collectionMaxPages ?? 20,
+    allowBodyLinkFallback: project.allowBodyLinkFallback ?? true,
+    extraSpamDomainTokens: project.extraSpamDomainTokens ?? [],
+  };
+}
+
 function normalizeSnapshot(snapshot: UiSnapshot): UiSnapshot {
   const storageModeSupported = snapshot.storageModeSupported
     ?? snapshot.settings.storageMode !== undefined;
@@ -57,6 +69,7 @@ function normalizeSnapshot(snapshot: UiSnapshot): UiSnapshot {
         linkRemoved: 0,
       },
     },
+    projects: snapshot.projects.map(normalizeProject),
     settings: {
       ...snapshot.settings,
       storageMode,

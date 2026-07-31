@@ -80,6 +80,7 @@ export interface UiApi {
   saveProject(project: ProjectConfig): Promise<void>;
   selectProject(id: string): Promise<void>;
   saveSettings(settings: UiSnapshot['settings']): Promise<void>;
+  reloadExtension(): void;
   connectGoogle(): Promise<void>;
   exportLocalExcel(): Promise<void>;
   exportDiagnostics(): Promise<void>;
@@ -195,6 +196,7 @@ export function createRuntimeUiApi(
       await requireOrigins([originPattern(settings.aiBaseUrl)]);
       await send('saveSettings', settings);
     },
+    reloadExtension: () => chrome.runtime.reload(),
     connectGoogle: async () => {
       await new GoogleAuth().getToken(true);
       await send('connectGoogle');
