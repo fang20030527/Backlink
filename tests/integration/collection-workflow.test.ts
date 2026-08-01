@@ -1,10 +1,14 @@
+import ExcelJS from 'exceljs';
 import { IDBFactory } from 'fake-indexeddb';
 import { describe, expect, it, vi } from 'vitest';
 import type { CandidateAnalysis } from '../../src/candidate/contracts';
 import type { MirrorCaptureEnvelope } from '../../src/capture/contracts';
 import type { MirrorTabDriver } from '../../src/collection/contracts';
+import { buildProbeBatchPlan } from '../../src/collection/probe-plan';
 import { CollectionService } from '../../src/collection/service';
+import { EXTENSION_BUILD_ID } from '../../src/core/build';
 import { LocalDatabase } from '../../src/local/database';
+import { buildLocalExcelExport } from '../../src/local/excel-export';
 import { createLocalWorkflowStores } from '../../src/local/repositories';
 import {
   SettingsStore,
@@ -131,9 +135,9 @@ async function harness(input?: {
     activeProjectId: 'project-1',
     storageMode: 'local',
   });
-  const stores = createLocalWorkflowStores(
-    new LocalDatabase(new IDBFactory()),
-  );
+  const factory = new IDBFactory();
+  const database = new LocalDatabase(factory);
+  const stores = createLocalWorkflowStores(database);
   const sessions = new MirrorSessionStore(area);
   let service: CollectionService;
   const domainPages = new Map<string, number>();
@@ -236,6 +240,8 @@ async function harness(input?: {
     service,
     restartService,
     candidate,
+    factory,
+    database,
     stores,
     settings,
     mirror,
@@ -258,6 +264,103 @@ async function drainCollection(
 }
 
 describe('resumable collection workflow', () => {
+  it('persists the runtime build on every new collection task', async () => {
+    const { service, restartService } = await harness();
+    const task = await service.create({
+      projectId: 'project-1',
+      targetDomains: ['target.example'],
+      maxRows: 100,
+      maxPages: 10,
+    });
+
+    expect(task.buildId).toBe(EXTENSION_BUILD_ID);
+    expect((await restartService().get(task.id)).buildId)
+      .toBe(EXTENSION_BUILD_ID);
+  });
+
+  it('preserves real article scores through recovery, planning, and export', async () => {
+    const urls = [
+      'https://selfup-skool.com/openfront-how-to-play/',
+      'https://www.archyde.com/fitzpatrick-eyes-schefflers-burden-at-2025-open-championship/',
+      'https://mychromebook.fr/comment-jouer-et-gagner-a-openfront-io/',
+      'https://www.likegames.de/openfront-ein-strategie-browsergame-aehnlich-dem-spiel-risiko/',
+    ];
+    const { service, stores, factory, candidate } = await harness({
+      captureForDomain: () => ({
+        data: { rows: urls.map(capturedRow) },
+      }),
+      candidateAnalysisForUrl: () => ineligibleAnalysis('no_comment_form'),
+    });
+    const task = await service.create({
+      projectId: 'project-1',
+      targetDomains: ['openfront.io'],
+      maxRows: 1_000,
+      maxPages: 1,
+    });
+
+    await service.start(task.id, 42);
+    await service.wake();
+
+    expect(candidate.probe).not.toHaveBeenCalled();
+    expect(await service.get(task.id)).toMatchObject({ status: 'probing' });
+    const captured = (await stores.library.list('project-1'))
+      .filter(({ collectionTaskId }) => collectionTaskId === task.id);
+    expect(captured.map(({ sourceUrl, urlScore, state }) => ({
+      sourceUrl,
+      urlScore,
+      state,
+    }))).toEqual(urls.map((sourceUrl) => ({
+      sourceUrl,
+      urlScore: 2,
+      state: 'awaiting_probe',
+    })));
+
+    const recoveredDatabase = new LocalDatabase(factory);
+    const recoveredStores = createLocalWorkflowStores(recoveredDatabase);
+    const recovered = (await recoveredStores.library.list('project-1'))
+      .filter(({ collectionTaskId }) => collectionTaskId === task.id);
+    expect(recovered.map(({ urlScore }) => urlScore)).toEqual([
+      2, 2, 2, 2,
+    ]);
+
+    const plan = buildProbeBatchPlan(
+      recovered,
+      recovered,
+      '2026-07-30T00:01:00.000Z',
+    );
+    expect(plan.candidates.map(({ sourceUrl }) => sourceUrl)).toEqual(urls);
+
+    const exported = await buildLocalExcelExport(
+      recoveredDatabase,
+      new Date(2026, 6, 30, 9, 5, 0),
+    );
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(exported.bytes);
+    const worksheet = workbook.getWorksheet('外链库');
+    if (!worksheet) throw new Error('missing backlink library worksheet');
+    const headers = worksheet.getRow(1).values as unknown[];
+    const urlColumn = headers.indexOf('来源网址');
+    const scoreColumn = headers.indexOf('网址评分');
+    const exportedScores = new Map<string, number>();
+    worksheet.eachRow((row, rowNumber) => {
+      if (rowNumber === 1) return;
+      exportedScores.set(
+        String(row.getCell(urlColumn).value ?? ''),
+        Number(row.getCell(scoreColumn).value ?? 0),
+      );
+    });
+    expect(urls.map((url) => exportedScores.get(url))).toEqual([
+      2, 2, 2, 2,
+    ]);
+    expect(await stores.queue.list()).toEqual([]);
+    expect(await recoveredStores.collectionTasks.get(task.id)).toEqual(
+      expect.objectContaining({
+        id: task.id,
+        buildId: EXTENSION_BUILD_ID,
+      }),
+    );
+  });
+
   it('collects multiple targets without starting publishing', async () => {
     const { service, stores, settings } = await harness({
       nextResults: ['done', 'done'],

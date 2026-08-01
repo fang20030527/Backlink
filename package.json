@@ -11,6 +11,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "GOOGLE_OAUTH_CLIENT_ID=test.apps.googleusercontent.com GOOGLE_WEB_OAUTH_CLIENT_ID=test.apps.googleusercontent.com ALLOW_TEST_GOOGLE_OAUTH_CLIENT_ID=true wxt build && playwright test",
+    "verify:build-sync": "node scripts/verify-extension-build.mjs",
     "check": "tsc --noEmit && vitest run && wxt build"
   },
   "dependencies": {

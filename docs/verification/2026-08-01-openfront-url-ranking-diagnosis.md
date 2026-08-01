@@ -228,3 +228,172 @@ build succeeds.
 - Real comment fill/submit: not attempted and not authorized in this phase.
 - Final collection acceptance: pending a new real task with at least one
   visible `eligible` record.
+
+## 2026-08-02 post-commit runtime diagnosis
+
+### Pushed baseline and supplied artifacts
+
+- Pushed commit: `2311244`
+- Remote branch: `origin/agent/semrush-collection-split`
+- Source ZIP: `/private/tmp/backlink-workflow-2311244.zip`
+- ZIP bytes: `413196`
+- ZIP SHA-256:
+  `0b809ae26f4d0e784e4b7362b9bf81d2f95017622547e07930d416795db54cf5`
+- Latest real export:
+  `/Users/cathug/Downloads/博客评论外链数据-2026-08-01-2339.xlsx`
+- Export bytes: `1890963`
+- Export SHA-256:
+  `8b9d2ea3657aaa3eb5cfea340ad6a4bfbcc7e0dbf823752ac5c3f0a371f214c3`
+
+ChatGPT Pro received an equivalent tracked-source `tar.gz` because ChatGPT
+rejected the ZIP upload. The `tar.gz` was `332988` bytes with SHA-256
+`2950193e86584bd6355a3a223b4453d4c46de094d292e09584918132fcde59e7`.
+
+### Latest real task
+
+- Task: `cd11ef6d-4060-49f7-80d2-be545d4cf389`
+- Short code: `4cf389`
+- Created: `2026-08-01T14:35:25.349Z`
+- Completed: `2026-08-01T14:54:54.535Z`
+- Response rows: `1100`
+- Stored rows: `1000`
+- Filtered/ineligible: `1000`
+- Eligible: `0`
+- Publishing pending: `0`
+- Real read-only probes: `100` across `68` URL hostnames
+
+Reason distribution:
+
+- `domain_probe_limit=636`
+- `global_probe_limit=81`
+- `lost=93`
+- `non_article_url=69`
+- `non_text=21`
+- `no_comment_form=95`
+- `page_error=2`
+- `login_required=2`
+- `unsupported_form=1`
+
+### Root-cause proof
+
+The loaded directory and the verified source build were recursively identical
+on disk, including the compiled readable-slug scorer. The real task still
+persisted the four confirmed article slugs with score `0`, while generic
+two-level routes received `2`.
+
+A scorer replay against all 1,000 exported rows found:
+
+- `872/1000` persisted scores matched a conservative independent
+  reimplementation of the legacy path-depth scorer.
+- Only `278/1000` matched the current readable-slug scorer.
+- `712` rows matched only the legacy scorer.
+- ChatGPT Pro's exact replay independently found all persisted scores
+  consistent with the legacy scorer and the same `712` disagreements with the
+  current scorer.
+
+The current scorer and planner put the key article URLs inside the first 100
+task probes:
+
+- rank `25`: `selfup-skool.com/openfront-how-to-play/`
+- rank `28`: `mychromebook.fr/comment-jouer-et-gagner-a-openfront-io/`
+- rank `31`: the Archyde Open Championship article
+- rank `33`: the LikeGames OpenFront article
+
+The evidence rules out an export-only zeroing bug and rules out a different
+on-disk build directory. It identifies a stale in-memory extension background:
+the unpacked files had changed, but the active background had not been
+reloaded. Reopening or refreshing the Side Panel alone did not activate the
+new background.
+
+### Runtime-provenance protection
+
+The follow-up change derives a shared build identifier from the collection
+data-path source bytes. The current value is
+`collection-4738fba42d23`:
+
+- the background returns it in every UI snapshot;
+- the Side Panel blocks task creation when its identifier differs from the
+  background or the background does not provide one;
+- the Side Panel never wakes collection work from a mismatched or
+  provenance-free background;
+- the recovery screen exposes one explicit `重新加载插件` action;
+- every new collection task persists the identifier;
+- local Excel exports include `构建标识` in the `采集任务` sheet;
+- the production manifest exposes the same value as `version_name`;
+- `pnpm verify:build-sync <built-dir> <loaded-dir>` compares the complete
+  output trees and fails on the first stale file.
+
+This makes a stale background visible before a new task can consume the real
+100-probe budget, and makes the runtime used for a task auditable after export.
+
+Regression coverage also now includes:
+
+- all four real Semrush article URLs scoring `2`;
+- the existing 99-of-100 cross-host budget boundary;
+- capture-to-local-persistence of the real article score;
+- persistence, database recovery, probe planning, and Excel re-import;
+- UI blocking on a stale background;
+- collection-task build provenance and Excel export;
+- deterministic build fingerprints and stale loaded-tree rejection.
+
+### ChatGPT Pro correction loop
+
+ChatGPT Pro conversation:
+`https://chatgpt.com/c/6a6c99ef-1428-83ea-916b-b2519177305b`
+
+The first delivered patch had one independently reproduced defect:
+`tests/unit/build-sync.test.ts` called `fileURLToPath()` on Vitest's
+transformed non-`file:` `import.meta.url`. The exact result was `1 failed |
+37 passed`, with `300` tests passing; Chrome and Edge builds and packaged E2E
+still passed. The defect and stack location were sent back to ChatGPT Pro.
+
+The corrected deliverables were independently downloaded and verified:
+
+- ZIP: `18834` bytes,
+  SHA-256 `e91896ec5ee9725e2d1eab5e85d1a30977aabe4c8b27c5d6348e1f150aef74b5`
+- patch: `19668` bytes,
+  SHA-256 `52b72c97a3b77b94714f2bea11cc911a0e3a569b7dcda3a37957b12b8ecb0645`
+- audit: `14823` bytes,
+  SHA-256 `1b94dc64b6e61c11f4ce8fcd72202338d44c2480639c5206298e6d85e76e6012`
+- test report: `11120` bytes,
+  SHA-256 `d0b2b2a86cf74016204b3ee9aee34959bc16e71b940c172a309cb0c0bd185db8`
+
+The corrected patch passed strict apply checks in a fresh detached worktree.
+With the repository's existing dependency tree it then passed TypeScript,
+`38` Vitest files with `301/301` tests, Chrome and Edge production builds,
+and packaged E2E `7/7`. The final local implementation retains Pro's
+deterministic fingerprint, build-tree verifier, and end-to-end score
+provenance coverage, while also retaining the stricter UI/background runtime
+mismatch block and per-task build provenance.
+
+### Updated automated verification
+
+- TypeScript: passed
+- Vitest: `38` files, `304/304` tests passed
+- Chrome MV3 production build: passed
+- Edge MV3 production build: passed
+- Packaged E2E: `7/7` passed
+
+The automatic-mode E2E posts only to the controlled local fixture. It is not
+a real third-party comment publication.
+
+### Updated loaded build
+
+- Source:
+  `/Users/cathug/Documents/博客评论外链插件-semrushtask/.output/chrome-mv3`
+- Loaded directory:
+  `/Users/cathug/Documents/博客评论外链插件/.output/chrome-mv3`
+- Files: `9`
+- Bytes: `1378551`
+- Relative-path aggregate SHA-256:
+  `b9054bec83ac6fa5a330db79313d4f7408b16117ce0ee8f0a3018adc589e5bc3`
+- `background.js` SHA-256:
+  `e412858631c48a22c47454ce03dfb7f3a65368e97897e3cd2714fb1edda7a931`
+- Manifest `version_name`: `collection-4738fba42d23`
+- Source/destination recursive diff: no differences
+- Recoverable pre-sync backup:
+  `/private/tmp/backlink-chrome-mv3-pre-fingerprint.XM36sB`
+
+The Mac was locked after synchronization. Extension reload and the new
+`openfront.io` real task therefore remain pending. No comment form, publishing
+queue, or real submission was touched.

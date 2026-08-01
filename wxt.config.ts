@@ -1,5 +1,9 @@
 import { defineConfig } from 'wxt';
 import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import {
+  computeCollectionBuildFingerprint,
+} from './build/collection-build-fingerprint';
 import {
   oauthBuildOutputDirectory,
   requireGoogleOAuthClientId,
@@ -8,6 +12,10 @@ import {
 
 if (existsSync('.env.local')) process.loadEnvFile('.env.local');
 
+const projectRoot = fileURLToPath(new URL('.', import.meta.url));
+const collectionBuildId = `collection-${
+  computeCollectionBuildFingerprint(projectRoot)
+}`;
 const googleOAuthClientId = requireGoogleOAuthClientId(process.env);
 const googleWebOAuthClientId = requireGoogleWebOAuthClientId(process.env);
 const testFixtureHost = process.env.ALLOW_TEST_GOOGLE_OAUTH_CLIENT_ID === 'true'
@@ -19,11 +27,13 @@ export default defineConfig({
   outDir: oauthBuildOutputDirectory(process.env),
   vite: () => ({
     define: {
+      __COLLECTION_BUILD_ID__: JSON.stringify(collectionBuildId),
       __GOOGLE_WEB_OAUTH_CLIENT_ID__: JSON.stringify(googleWebOAuthClientId),
     },
   }),
   hooks: {
     'build:manifestGenerated': (_wxt, manifest) => {
+      manifest.version_name = collectionBuildId;
       const runtimeOnly = new Set(['http://*/*', 'https://*/*']);
       manifest.host_permissions = manifest.host_permissions
         ?.filter((permission: string) => !runtimeOnly.has(permission));

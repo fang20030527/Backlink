@@ -1,3 +1,4 @@
+import { EXTENSION_BUILD_ID } from '../core/build';
 import type { BacklinkQueueRow, ProjectConfig } from '../core/models';
 import type { LocalDatabase } from '../local/database';
 import type { GoogleAuth } from './chrome';
@@ -175,6 +176,7 @@ export class UiController {
       }
     }
     return {
+      buildId: EXTENSION_BUILD_ID,
       running: publishing.running,
       activeProjectId: activeProject?.id ?? '',
       storageModeSupported: true,

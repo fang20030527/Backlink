@@ -6,11 +6,13 @@ import {
   waitFor,
 } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { EXTENSION_BUILD_ID } from '../../src/core/build';
 import { App } from '../../src/ui/App';
 import { LibraryPage } from '../../src/ui/pages/LibraryPage';
 import type { UiApi, UiSnapshot } from '../../src/ui/api';
 
 const snapshot: UiSnapshot = {
+  buildId: EXTENSION_BUILD_ID,
   running: true,
   activeProjectId: 'project-1',
   storageModeSupported: true,
@@ -590,6 +592,44 @@ describe('Side Panel workflow', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: '重新加载插件' }));
     expect(reloadExtension).toHaveBeenCalledOnce();
+  });
+
+  it('blocks new work when the panel and background builds differ', async () => {
+    const api = fakeApi();
+    const reloadExtension = vi.fn();
+    Object.assign(api, { reloadExtension });
+    api.getSnapshot = vi.fn().mockResolvedValue({
+      ...snapshot,
+      buildId: 'stale-background-build',
+    } as unknown as UiSnapshot);
+
+    render(<App api={api} />);
+
+    expect(await screen.findByRole('heading', {
+      name: '插件后台仍是旧构建',
+    })).toBeVisible();
+    expect(screen.queryByRole('button', { name: '开始采集' }))
+      .not.toBeInTheDocument();
+    expect(api.wakeCollection).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: '重新加载插件' }));
+    expect(reloadExtension).toHaveBeenCalledOnce();
+  });
+
+  it('blocks a background that does not report build provenance', async () => {
+    const api = fakeApi();
+    const { buildId: _buildId, ...legacySnapshot } = snapshot;
+    api.getSnapshot = vi.fn().mockResolvedValue(
+      legacySnapshot as unknown as UiSnapshot,
+    );
+
+    render(<App api={api} />);
+
+    expect(await screen.findByRole('heading', {
+      name: '插件后台仍是旧构建',
+    })).toBeVisible();
+    expect(screen.getByText(/当前后台构建 未知/)).toBeVisible();
+    expect(api.wakeCollection).not.toHaveBeenCalled();
   });
 
   it('opens a project returned by a previous background version', async () => {

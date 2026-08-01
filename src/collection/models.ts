@@ -19,6 +19,7 @@ export type LibraryState =
 
 export interface CollectionTask {
   id: string;
+  buildId?: string;
   projectId: string;
   provider: 'semrush';
   targetDomains: string[];

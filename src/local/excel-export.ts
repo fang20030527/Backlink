@@ -63,6 +63,7 @@ const WORKSHEETS = [
     source: 'collectionTasks',
     columns: [
       ['id', '采集任务ID'],
+      ['buildId', '构建标识'],
       ['projectId', '项目ID'],
       ['provider', '采集平台'],
       ['targetDomains', '目标域名'],

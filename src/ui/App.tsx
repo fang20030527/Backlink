@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
+import { EXTENSION_BUILD_ID } from '../core/build';
 import { createRuntimeUiApi, type UiApi, type UiSnapshot } from './api';
+import { BuildMismatchRecovery } from './components/BuildMismatchRecovery';
 import { ConnectionRecovery } from './components/ConnectionRecovery';
 import { CollectionPage } from './pages/CollectionPage';
 import { LibraryPage } from './pages/LibraryPage';
@@ -42,6 +44,7 @@ function normalizeSnapshot(snapshot: UiSnapshot): UiSnapshot {
     : 'google';
   return {
     ...snapshot,
+    buildId: snapshot.buildId ?? '',
     storageModeSupported,
     localData: snapshot.localData ?? {
       queue: 0,
@@ -93,7 +96,10 @@ export function App({ api = createRuntimeUiApi() }: { api?: UiApi }) {
       const normalized = normalizeSnapshot(value);
       setSnapshot(normalized);
       setError('');
-      if (normalized.collection.running) {
+      if (
+        normalized.buildId === EXTENSION_BUILD_ID
+        && normalized.collection.running
+      ) {
         void api.wakeCollection().catch(() => undefined);
       }
       return true;
@@ -125,6 +131,14 @@ export function App({ api = createRuntimeUiApi() }: { api?: UiApi }) {
       <main className="panel-shell loading-state" aria-label="正在读取扩展状态">
         <div className="loading-line" /><div className="loading-block" />
       </main>
+    );
+  }
+  if (snapshot.buildId !== EXTENSION_BUILD_ID) {
+    return (
+      <BuildMismatchRecovery
+        backgroundBuildId={snapshot.buildId}
+        reload={() => api.reloadExtension()}
+      />
     );
   }
 

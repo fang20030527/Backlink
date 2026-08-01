@@ -18,6 +18,7 @@ import type {
   CollectionTask,
   CollectionTaskStatus,
 } from './models';
+import { EXTENSION_BUILD_ID } from '../core/build';
 import { CollectionRunner } from './runner';
 import { SemrushSchemaError } from './semrush-response';
 import { normalizeTargetDomains } from './target-domains';
@@ -95,6 +96,7 @@ export class CollectionService {
     const now = this.clock().toISOString();
     const task: CollectionTask = {
       id: this.idFactory(),
+      buildId: EXTENSION_BUILD_ID,
       projectId: input.projectId,
       provider: 'semrush',
       targetDomains,

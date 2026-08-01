@@ -1,9 +1,11 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import { EXTENSION_BUILD_ID } from '../../src/core/build';
 import { App } from '../../src/ui/App';
 import type { UiApi, UiSnapshot } from '../../src/ui/api';
 
 const emptySnapshot: UiSnapshot = {
+  buildId: EXTENSION_BUILD_ID,
   running: false,
   activeProjectId: '',
   storageModeSupported: true,

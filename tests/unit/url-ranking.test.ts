@@ -73,6 +73,20 @@ describe('article URL ranking', () => {
     )).toMatchObject({ keep: true, score: 2 });
   });
 
+  it.each([
+    'https://selfup-skool.com/openfront-how-to-play/',
+    'https://www.archyde.com/fitzpatrick-eyes-schefflers-burden-at-2025-open-championship/',
+    'https://mychromebook.fr/comment-jouer-et-gagner-a-openfront-io/',
+    'https://www.likegames.de/openfront-ein-strategie-browsergame-aehnlich-dem-spiel-risiko/',
+  ])('scores a confirmed Semrush article URL: %s', (url) => {
+    expect(scoreArticleUrl(url)).toEqual({
+      keep: true,
+      score: 2,
+      reason: '',
+      ruleId: '',
+    });
+  });
+
   it('does not award article-slug score to hash-like page routes', () => {
     for (const url of [
       'https://directory.example/page-bbdc01eff3290bbe0beec70473abaab3.html',

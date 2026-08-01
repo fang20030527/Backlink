@@ -10,6 +10,7 @@ import type {
   BacklinkLibraryRecord,
   CollectionTask,
 } from '../../src/collection/models';
+import { EXTENSION_BUILD_ID } from '../../src/core/build';
 import { LocalDatabase } from '../../src/local/database';
 import {
   buildLocalExcelExport,
@@ -65,6 +66,7 @@ const domainRow: DiscoveredDomainRow = {
 
 const collectionTask: CollectionTask = {
   id: 'collection-1',
+  buildId: EXTENSION_BUILD_ID,
   projectId: queueRow.projectId,
   provider: 'semrush',
   targetDomains: ['target.example'],
@@ -167,6 +169,8 @@ describe('local Excel export', () => {
       .toBe('next.example');
     expect(workbook.getWorksheet('采集任务')?.getCell('A2').value)
       .toBe('collection-1');
+    expect(workbook.getWorksheet('采集任务')?.getCell('B2').value)
+      .toBe(EXTENSION_BUILD_ID);
     expect(workbook.getWorksheet('外链库')?.getCell('A2').value)
       .toBe('library-1');
     expect(

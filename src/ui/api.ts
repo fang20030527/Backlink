@@ -24,6 +24,7 @@ export interface AuditItem {
 }
 
 export interface UiSnapshot {
+  buildId: string;
   running: boolean;
   activeProjectId: string;
   storageModeSupported: boolean;
