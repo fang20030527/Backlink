@@ -15,10 +15,13 @@ const fixture = JSON.parse(readFileSync(resolve(
 describe('Semrush webapi2 response', () => {
   it('matches only the Semrush backlink endpoint', () => {
     expect(matchesSemrushBacklinkEndpoint(
-      'https://mirror.example/backlinks/webapi2?target=x',
+      'https://mirror.example/analytics/backlinks/webapi2/?action=report&type=backlinks&target=x',
     )).toBe(true);
     expect(matchesSemrushBacklinkEndpoint(
-      'https://mirror.example/account/webapi2',
+      'https://mirror.example/analytics/backlinks/webapi2/?action=report&type=backlinks_categories_profile_v2&target=x',
+    )).toBe(false);
+    expect(matchesSemrushBacklinkEndpoint(
+      'https://mirror.example/account/webapi2?type=backlinks',
     )).toBe(false);
   });
 
@@ -58,6 +61,37 @@ describe('Semrush webapi2 response', () => {
       activityStatus: 'active',
       newLostStatus: 'active',
       authorityScore: 12,
+      followType: 'follow',
+    });
+  });
+
+  it('maps the current webapi2 backlinks container and boolean flags', () => {
+    const rows = parseSemrushResponse({
+      status: 'ok',
+      threshold: 0,
+      backlinks: {
+        target: 'openfront.io',
+        total: 1,
+        limit: 20,
+        offset: 0,
+        data: [{
+          source_url: 'https://blog.example.com/articles/guide/',
+          text: true,
+          newlink: true,
+          lostlink: false,
+          domain_ascore: 37,
+          nofollow: false,
+        }],
+      },
+    });
+
+    expect(rows[0]).toMatchObject({
+      sourceUrl: 'https://blog.example.com/articles/guide/',
+      sourceDomain: 'blog.example.com',
+      linkType: 'text',
+      activityStatus: 'active',
+      newLostStatus: 'new',
+      authorityScore: 37,
       followType: 'follow',
     });
   });

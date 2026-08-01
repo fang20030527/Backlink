@@ -8,6 +8,8 @@ export type SemrushFilterReason =
   | 'spam_domain'
   | 'unsupported_resource'
   | 'non_article_url'
+  | 'domain_probe_limit'
+  | 'global_probe_limit'
   | 'domain_deduplicated';
 
 export interface FilterDecision {

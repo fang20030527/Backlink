@@ -31,6 +31,8 @@ const queueRow: BacklinkQueueRow = {
   libraryRecordId: '',
   collectionTaskId: '',
   linkPlacement: '',
+  submissionAttemptId: 'attempt-1',
+  submissionStartedAt: '2026-07-30T08:01:30.000Z',
   createdAt: '2026-07-30T08:00:00.000Z',
   updatedAt: '2026-07-30T08:02:00.000Z',
 };
@@ -152,6 +154,8 @@ describe('local Excel export', () => {
       '外链库记录ID',
       '采集任务ID',
       '链接位置',
+      '提交尝试ID',
+      '提交开始时间',
       '创建时间',
       '更新时间',
     ]);

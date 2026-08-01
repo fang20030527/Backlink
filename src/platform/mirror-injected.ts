@@ -10,6 +10,14 @@ export interface InjectedCaptureInput {
 export function installMirrorCaptureInMain(
   input: InjectedCaptureInput,
 ): void {
+  const isBacklinkListEndpoint = (endpoint: string) => {
+    const url = new URL(endpoint, location.href);
+    return (
+      url.pathname.toLowerCase().includes('/backlinks/webapi2')
+      && url.searchParams.get('action') === 'report'
+      && url.searchParams.get('type') === 'backlinks'
+    );
+  };
   const marker = '__backlinkMirrorCaptureInstalled__';
   const markedWindow = window as unknown as Window & Record<string, unknown>;
   const installed = markedWindow[marker];
@@ -29,8 +37,7 @@ export function installMirrorCaptureInMain(
     const current = state.input;
     if (
       !response.ok
-      || !new URL(endpoint, location.href).pathname.toLowerCase()
-        .includes('/backlinks/webapi2')
+      || !isBacklinkListEndpoint(endpoint)
     ) return;
     try {
       const text = await response.clone().text();
@@ -85,8 +92,7 @@ export function installMirrorCaptureInMain(
         typeof endpoint !== 'string'
         || this.status < 200
         || this.status >= 300
-        || !new URL(endpoint, location.href).pathname.toLowerCase()
-          .includes('/backlinks/webapi2')
+        || !isBacklinkListEndpoint(endpoint)
       ) return;
       try {
         const text = typeof this.responseText === 'string'
@@ -134,6 +140,34 @@ export function discoverMirrorLocatorsInPage(): {
     element.getAttribute('title'),
     element.textContent,
   ].filter(Boolean).join(' ').toLowerCase();
+  const ancestorText = (element: Element) => {
+    const values: Array<string | null> = [];
+    let ancestor = element.parentElement;
+    for (let depth = 0; ancestor && depth < 12; depth += 1) {
+      values.push(
+        ancestor.id,
+        ancestor.getAttribute('role'),
+        ancestor.getAttribute('data-testid'),
+        ancestor.getAttribute('data-test'),
+        ancestor.getAttribute('data-ui-name'),
+        ancestor.getAttribute('data-qa'),
+        ancestor.getAttribute('aria-label'),
+      );
+      ancestor = ancestor.parentElement;
+    }
+    return values.filter(Boolean).join(' ').toLowerCase();
+  };
+  const viewportScore = (element: Element) => {
+    const rect = element.getBoundingClientRect();
+    return (
+      rect.width > 0
+      && rect.height > 0
+      && rect.bottom > 0
+      && rect.right > 0
+      && rect.top < window.innerHeight
+      && rect.left < window.innerWidth
+    ) ? 6 : 0;
+  };
   const best = <T extends Element>(
     elements: T[],
     scorer: (element: T) => number,
@@ -154,27 +188,82 @@ export function discoverMirrorLocatorsInPage(): {
     const escaped = (value: string) => (
       value.replaceAll('\\', '\\\\').replaceAll('"', '\\"')
     );
-    for (const attribute of ['id', 'name', 'data-testid', 'data-test']) {
-      const value = element.getAttribute(attribute);
-      if (value) {
-        return {
-          strategy: 'css',
-          value: `[${attribute}="${escaped(value)}"]`,
-        };
+    const attributes = [
+      'id',
+      'name',
+      'data-testid',
+      'data-test',
+      'data-ui-name',
+      'data-qa',
+      'aria-label',
+    ];
+    const uniqueAttributeSelector = (
+      candidate: Element,
+    ): string | null => {
+      for (const attribute of attributes) {
+        const value = candidate.getAttribute(attribute);
+        if (!value) continue;
+        const selector = `[${attribute}="${escaped(value)}"]`;
+        const matches = [...document.querySelectorAll(selector)];
+        if (matches.length === 1 && matches[0] === candidate) return selector;
+      }
+      return null;
+    };
+    const direct = uniqueAttributeSelector(element);
+    if (direct) return { strategy: 'css', value: direct };
+
+    const placeholder = element.getAttribute('placeholder');
+    if (placeholder) {
+      const value = `[placeholder="${escaped(placeholder)}"]`;
+      const matches = [...document.querySelectorAll(value)];
+      if (matches.length === 1 && matches[0] === element) {
+        return { strategy: 'css', value };
       }
     }
-    const aria = element.getAttribute('aria-label');
-    if (aria) {
-      return {
-        strategy: 'css',
-        value: `[aria-label="${escaped(aria)}"]`,
-      };
+
+    let ancestor = element.parentElement;
+    while (ancestor && ancestor !== document.body) {
+      const anchor = uniqueAttributeSelector(ancestor);
+      if (anchor) {
+        const segments: string[] = [];
+        let current: Element | null = element;
+        while (current && current !== ancestor) {
+          const parent: Element | null = current.parentElement;
+          if (!parent) break;
+          const tag = current.tagName.toLowerCase();
+          const sameTag = [...parent.children].filter(
+            (child) => child.tagName === current?.tagName,
+          );
+          segments.unshift(
+            `${tag}:nth-of-type(${sameTag.indexOf(current) + 1})`,
+          );
+          current = parent;
+        }
+        if (current === ancestor) {
+          const value = `${anchor} > ${segments.join(' > ')}`;
+          const matches = [...document.querySelectorAll(value)];
+          if (matches.length === 1 && matches[0] === element) {
+            return { strategy: 'css', value };
+          }
+        }
+      }
+      ancestor = ancestor.parentElement;
     }
+
     const role = element.getAttribute('role')
       || (element.tagName === 'BUTTON' ? 'button' : '')
       || (element.tagName === 'A' ? 'link' : '');
     const content = element.textContent?.trim() ?? '';
-    return role && content
+    if (!role || !content) return null;
+    const selector = role === 'button'
+      ? '[role="button"],button'
+      : role === 'link'
+        ? '[role="link"],a'
+        : `[role="${escaped(role)}"]`;
+    const matches = [...document.querySelectorAll(selector)].filter(
+      (candidate) => candidate.textContent?.trim() === content,
+    );
+    return matches.length === 1 && matches[0] === element
       ? { strategy: 'role_text', role, value: content }
       : null;
   };
@@ -187,14 +276,23 @@ export function discoverMirrorLocatorsInPage(): {
     ));
   const search = best(inputs, (input) => {
     const content = text(input);
+    const ancestors = ancestorText(input);
     return (
-      (/(?:domain|target|website|网址|域名)/.test(content) ? 8 : 0)
+      (/(?:domain|target|website|网址|域名|网站)/.test(content) ? 8 : 0)
       + (/(?:url|search|查询|搜索)/.test(content) ? 4 : 0)
+      + (/(?:backlink|反向链接)/.test(ancestors) ? 4 : 0)
+      + (/(?:global.?search|searchbar|全局搜索)/.test(ancestors) ? 6 : 0)
+      - (/(?:filter|筛选)/.test(ancestors) ? 8 : 0)
+      + (/(?:primary|main|主要|标题)/.test(ancestors) ? 2 : 0)
+      + viewportScore(input)
+      + (input.getAttribute('role') === 'combobox' ? 2 : 0)
       + (input.type === 'search' ? 3 : 0)
       + (input.form ? 2 : 0)
     );
   }, 4);
-  const submitScope = search?.form ?? document;
+  const submitScope = search?.form
+    ?? search?.closest('form,[role="form"]')
+    ?? document;
   const submit = best([
     ...submitScope.querySelectorAll<HTMLElement>(
       'button, input[type="submit"], [role="button"]',
@@ -273,7 +371,8 @@ export function queryMirrorDomainInPage(input: {
     if (!locator) return null;
     if (locator.strategy === 'css') {
       try {
-        return document.querySelector(locator.value);
+        const matches = document.querySelectorAll(locator.value);
+        return matches.length === 1 ? matches[0] ?? null : null;
       } catch {
         return null;
       }
@@ -315,7 +414,8 @@ export function clickNextPageInPage(
     if (!value) return null;
     if (value.strategy === 'css') {
       try {
-        return document.querySelector(value.value);
+        const matches = document.querySelectorAll(value.value);
+        return matches.length === 1 ? matches[0] ?? null : null;
       } catch {
         return null;
       }
@@ -373,27 +473,84 @@ export function pickMirrorLocatorInPage(): Promise<ElementLocator | null> {
       const escaped = (value: string) => (
         value.replaceAll('\\', '\\\\').replaceAll('"', '\\"')
       );
-      for (const attribute of ['id', 'name', 'data-testid', 'data-test']) {
-        const value = element.getAttribute(attribute);
-        if (value) {
-          return {
-            strategy: 'css',
-            value: `[${attribute}="${escaped(value)}"]`,
-          };
+      const attributes = [
+        'id',
+        'name',
+        'data-testid',
+        'data-test',
+        'data-ui-name',
+        'data-qa',
+        'aria-label',
+      ];
+      const uniqueAttributeSelector = (
+        candidate: Element,
+      ): string | null => {
+        for (const attribute of attributes) {
+          const value = candidate.getAttribute(attribute);
+          if (!value) continue;
+          const selector = `[${attribute}="${escaped(value)}"]`;
+          const matches = [...document.querySelectorAll(selector)];
+          if (matches.length === 1 && matches[0] === candidate) {
+            return selector;
+          }
+        }
+        return null;
+      };
+      const direct = uniqueAttributeSelector(element);
+      if (direct) return { strategy: 'css', value: direct };
+
+      const placeholder = element.getAttribute('placeholder');
+      if (placeholder) {
+        const value = `[placeholder="${escaped(placeholder)}"]`;
+        const matches = [...document.querySelectorAll(value)];
+        if (matches.length === 1 && matches[0] === element) {
+          return { strategy: 'css', value };
         }
       }
-      const aria = element.getAttribute('aria-label');
-      if (aria) {
-        return {
-          strategy: 'css',
-          value: `[aria-label="${escaped(aria)}"]`,
-        };
+
+      let ancestor = element.parentElement;
+      while (ancestor && ancestor !== document.body) {
+        const anchor = uniqueAttributeSelector(ancestor);
+        if (anchor) {
+          const segments: string[] = [];
+          let current: Element | null = element;
+          while (current && current !== ancestor) {
+            const parent: Element | null = current.parentElement;
+            if (!parent) break;
+            const tag = current.tagName.toLowerCase();
+            const sameTag = [...parent.children].filter(
+              (child) => child.tagName === current?.tagName,
+            );
+            segments.unshift(
+              `${tag}:nth-of-type(${sameTag.indexOf(current) + 1})`,
+            );
+            current = parent;
+          }
+          if (current === ancestor) {
+            const value = `${anchor} > ${segments.join(' > ')}`;
+            const matches = [...document.querySelectorAll(value)];
+            if (matches.length === 1 && matches[0] === element) {
+              return { strategy: 'css', value };
+            }
+          }
+        }
+        ancestor = ancestor.parentElement;
       }
+
       const role = element.getAttribute('role')
         || (element.tagName === 'BUTTON' ? 'button' : '')
         || (element.tagName === 'A' ? 'link' : '');
       const text = element.textContent?.trim() ?? '';
-      return role && text
+      if (!role || !text) return null;
+      const selector = role === 'button'
+        ? '[role="button"],button'
+        : role === 'link'
+          ? '[role="link"],a'
+          : `[role="${escaped(role)}"]`;
+      const matches = [...document.querySelectorAll(selector)].filter(
+        (candidate) => candidate.textContent?.trim() === text,
+      );
+      return matches.length === 1 && matches[0] === element
         ? { strategy: 'role_text', role, value: text }
         : null;
     };

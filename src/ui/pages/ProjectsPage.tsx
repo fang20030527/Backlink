@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { EVOLINK_DEEPSEEK_V4_PRESET } from '../../ai/providers';
 import type { ProjectConfig } from '../../core/models';
 import type { UiApi, UiSnapshot } from '../api';
 import { ProjectForm } from '../components/ProjectForm';
@@ -14,9 +15,9 @@ function newProject(): ProjectConfig {
     authorName: '',
     authorEmail: '',
     commentStyle: '具体、自然、简洁，不做硬广告',
-    aiProvider: 'gemini',
-    model: 'gemini-2.5-flash',
-    apiBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+    aiProvider: EVOLINK_DEEPSEEK_V4_PRESET.provider,
+    model: EVOLINK_DEEPSEEK_V4_PRESET.model,
+    apiBaseUrl: EVOLINK_DEEPSEEK_V4_PRESET.baseUrl,
     publishMode: 'manual',
     allowlistedDomains: [],
     discoveryProvider: 'semrush',

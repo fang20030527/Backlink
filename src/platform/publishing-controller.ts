@@ -11,8 +11,17 @@ export interface PublishingSnapshot {
     pending: number;
     skipped: number;
     published: number;
+    pendingModeration: number;
+    unknown: number;
     linkRemoved: number;
+    failed: number;
   };
+}
+
+function phaseFor(row: BacklinkQueueRow): string {
+  return row.status === 'submitting'
+    ? '等待并验证提交结果'
+    : '分析并生成评论';
 }
 
 export class PublishingController {
@@ -57,22 +66,30 @@ export class PublishingController {
   ): Promise<PublishingSnapshot> {
     const rows = prefetchedRows ?? await this.options.workflow.queueRows();
     const current = rows.find(({ status }) => (
-      status === 'claimed' || status === 'processing'
+      status === 'claimed'
+      || status === 'processing'
+      || status === 'submitting'
     )) ?? null;
     return {
       running,
       rows,
       currentTask: current
-        ? { id: current.id, phase: '分析并生成评论', url: current.url }
+        ? { id: current.id, phase: phaseFor(current), url: current.url }
         : null,
       metrics: {
         pending: rows.filter(({ status }) => status === 'pending').length,
         skipped: rows.filter(({ status }) => status === 'skipped').length,
         published: rows.filter(({ status }) => status === 'published').length,
-        linkRemoved: rows.filter((row) => (
-          row.status === 'failed'
-          && row.linkPlacement === 'body_link_fallback'
+        pendingModeration: rows.filter(({ status }) => (
+          status === 'pending_moderation'
         )).length,
+        unknown: rows.filter(({ status }) => (
+          status === 'submission_unknown'
+        )).length,
+        linkRemoved: rows.filter(({ status }) => (
+          status === 'comment_published_link_removed'
+        )).length,
+        failed: rows.filter(({ status }) => status === 'failed').length,
       },
     };
   }

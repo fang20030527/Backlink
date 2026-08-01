@@ -7,7 +7,11 @@ export type QueueStatus =
   | 'claimed'
   | 'processing'
   | 'filled'
+  | 'submitting'
   | 'published'
+  | 'pending_moderation'
+  | 'comment_published_link_removed'
+  | 'submission_unknown'
   | 'skipped'
   | 'failed';
 
@@ -42,6 +46,9 @@ export interface BacklinkQueueRow {
   libraryRecordId: string;
   collectionTaskId: string;
   linkPlacement: LinkPlacement | '';
+  /** Persisted before an automatic click so a worker restart cannot resubmit. */
+  submissionAttemptId?: string;
+  submissionStartedAt?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -82,7 +89,8 @@ export interface PublishedLogRow {
     | 'published'
     | 'pending_moderation'
     | 'comment_published_link_removed'
-    | 'unknown';
+    | 'unknown'
+    | 'failed';
   resultUrl: string;
 }
 

@@ -80,7 +80,7 @@ describe('workflow store provider', () => {
     await expect(resolved.stores.queue.list()).resolves.toEqual([]);
     expect(api.readValues).toHaveBeenCalledWith(
       'sheet-1',
-      'backlink_queue!A2:P',
+      'backlink_queue!A2:R',
     );
   });
 });

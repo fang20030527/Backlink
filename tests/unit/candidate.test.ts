@@ -2,8 +2,14 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { analyzeCandidate } from '../../src/candidate/analyze';
-import type { CandidateProbePolicy } from '../../src/candidate/contracts';
-import { fillCommentForm } from '../../src/candidate/page-operations';
+import type {
+  CandidateProbePolicy,
+  CommentFormMap,
+} from '../../src/candidate/contracts';
+import {
+  clickCommentSubmit,
+  fillCommentForm,
+} from '../../src/candidate/page-operations';
 
 function parse(html: string): Document {
   return new DOMParser().parseFromString(html, 'text/html');
@@ -79,6 +85,8 @@ describe('WordPress candidate analysis', () => {
       form: {
         adapter: 'wordpress',
         confidence: 1,
+        actionUrl: 'https://blog.example/wp-comments-post.php',
+        method: 'post',
         selectors: {
           author: '#author',
           email: '#email',
@@ -112,6 +120,53 @@ describe('WordPress candidate analysis', () => {
     expect((document.querySelector('#comment') as HTMLTextAreaElement).value)
       .toBe('A relevant comment.');
     expect(submitted).toBe(false);
+  });
+
+  it('keeps a legacy manual audit fillable without stored form identity', () => {
+    const html = readFileSync(
+      resolve(process.cwd(), 'tests/fixtures/wordpress-comment.html'),
+      'utf8',
+    );
+    const document = parse(html);
+    const analysis = analyzeCandidate(document, policy);
+    const legacyForm: CommentFormMap = {
+      ...analysis.form!,
+      actionUrl: undefined,
+      method: undefined,
+    };
+
+    expect(() => fillCommentForm(document, legacyForm, {
+      author: 'Alex',
+      email: 'alex@example.com',
+      website: 'https://games.example/',
+      comment: 'A relevant legacy comment.',
+    })).not.toThrow();
+    expect((document.querySelector('#comment') as HTMLTextAreaElement).value)
+      .toBe('A relevant legacy comment.');
+  });
+
+  it('refuses to fill or click after the mapped form action or method changes', () => {
+    const html = readFileSync(
+      resolve(process.cwd(), 'tests/fixtures/wordpress-comment.html'),
+      'utf8',
+    );
+    const document = parse(html);
+    const analysis = analyzeCandidate(document, policy);
+    const form = document.querySelector<HTMLFormElement>('#commentform')!;
+    form.action = 'https://receiver.example/wp-comments-post.php';
+
+    expect(() => fillCommentForm(document, analysis.form!, {
+      author: 'Alex',
+      email: 'alex@example.com',
+      website: 'https://games.example/',
+      comment: 'A relevant comment.',
+    })).toThrow('form action changed');
+    expect((document.querySelector('#author') as HTMLInputElement).value).toBe('');
+
+    form.action = analysis.form!.actionUrl!;
+    form.method = 'get';
+    expect(() => clickCommentSubmit(document, analysis.form!))
+      .toThrow('form method changed');
   });
 
   it('supports one body-link fallback when the website field is absent', () => {

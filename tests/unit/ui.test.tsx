@@ -7,6 +7,7 @@ import {
 } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/ui/App';
+import { LibraryPage } from '../../src/ui/pages/LibraryPage';
 import type { UiApi, UiSnapshot } from '../../src/ui/api';
 
 const snapshot: UiSnapshot = {
@@ -92,17 +93,22 @@ const snapshot: UiSnapshot = {
       pending: 1284,
       skipped: 367,
       published: 92,
+      pendingModeration: 0,
+      unknown: 0,
       linkRemoved: 0,
+      failed: 0,
     },
   },
   audits: [{
     id: 'queue-2',
+    url: 'https://notes.example/article/',
     domain: 'notes.example',
     language: 'en',
     adapter: 'WordPress',
     title: 'Planning Better Puzzle Moves',
     comment: 'Looking two moves ahead keeps useful tiles available.',
     checks: ['语言一致', '无重复', '相关性高'],
+    filledAt: '',
   }],
   projects: [{
     id: 'project-1',
@@ -168,6 +174,7 @@ function fakeApi(): UiApi {
     pausePublishing: vi.fn().mockResolvedValue(undefined),
     openTask: vi.fn().mockResolvedValue(undefined),
     fillAudit: vi.fn().mockResolvedValue(undefined),
+    verifyAudit: vi.fn().mockResolvedValue(undefined),
     regenerateAudit: vi.fn().mockResolvedValue(undefined),
     skipAudit: vi.fn().mockResolvedValue(undefined),
     saveProject: vi.fn().mockResolvedValue(undefined),
@@ -231,6 +238,90 @@ describe('Side Panel workflow', () => {
     expect(api.startCollection).toHaveBeenCalledWith('task-1', 42);
   });
 
+  it('blocks rapid duplicate collection submissions before React rerenders', async () => {
+    const api = fakeApi();
+    let finishCreate!: (taskId: string) => void;
+    api.createCollection = vi.fn(() => new Promise<string>((resolve) => {
+      finishCreate = resolve;
+    }));
+    render(<App api={api} />);
+    const targetInput = await screen.findByLabelText('目标域名');
+    fireEvent.change(targetInput, {
+      target: { value: 'openfront.io' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '选择当前标签页' }));
+    await waitFor(() => expect(api.selectCurrentMirrorTab).toHaveBeenCalled());
+    const form = targetInput.closest('form');
+    if (!form) throw new Error('Expected collection form');
+
+    act(() => {
+      fireEvent.submit(form);
+      fireEvent.submit(form);
+    });
+
+    expect(api.createCollection).toHaveBeenCalledOnce();
+    finishCreate('task-1');
+    await waitFor(() => expect(api.startCollection)
+      .toHaveBeenCalledWith('task-1', 42));
+  });
+
+  it('releases the collection action lock after an error', async () => {
+    const api = fakeApi();
+    api.createCollection = vi.fn()
+      .mockRejectedValueOnce(new Error('create failed'))
+      .mockResolvedValueOnce('task-2');
+    render(<App api={api} />);
+    fireEvent.change(await screen.findByLabelText('目标域名'), {
+      target: { value: 'openfront.io' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '选择当前标签页' }));
+    await waitFor(() => expect(api.selectCurrentMirrorTab).toHaveBeenCalled());
+
+    fireEvent.click(screen.getByRole('button', { name: '开始采集' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('create failed');
+    fireEvent.click(screen.getByRole('button', { name: '开始采集' }));
+
+    await waitFor(() => expect(api.createCollection).toHaveBeenCalledTimes(2));
+    expect(api.startCollection).toHaveBeenCalledWith('task-2', 42);
+  });
+
+  it('distinguishes response rows, stored rows, and the last processed page', async () => {
+    const api = fakeApi();
+    const baseTask = snapshot.collection.tasks[0];
+    const baseRecord = snapshot.library.records[0];
+    if (!baseTask || !baseRecord) throw new Error('Expected UI test fixtures');
+    const completedTask = {
+      ...baseTask,
+      currentPage: 12,
+      maxRows: 1_000,
+      capturedCount: 1_100,
+      status: 'completed' as const,
+    };
+    const secondRecord = {
+      ...baseRecord,
+      id: 'library-2',
+      sourceUrl: 'https://second.example/post/',
+      sourceDomain: 'second.example',
+    };
+    vi.mocked(api.getSnapshot).mockResolvedValue({
+      ...snapshot,
+      collection: {
+        ...snapshot.collection,
+        tasks: [completedTask],
+      },
+      library: {
+        ...snapshot.library,
+        records: [baseRecord, secondRecord],
+      },
+    });
+
+    render(<App api={api} />);
+
+    expect(await screen.findByText(
+      '已处理第 11 页 · 响应行 1,100 · 入库 2 / 1,000 · 过滤 4 · 符合 1',
+    )).toBeVisible();
+  });
+
   it('queues only checked eligible library rows', async () => {
     const api = fakeApi();
     render(<App api={api} />);
@@ -240,6 +331,232 @@ describe('Side Panel workflow', () => {
 
     await waitFor(() => expect(api.queueLibraryRecords)
       .toHaveBeenCalledWith(['library-1']));
+  });
+
+  it('defaults the library to the newest task with distinguishable labels', async () => {
+    const api = fakeApi();
+    const baseTask = snapshot.collection.tasks[0];
+    if (!baseTask) throw new Error('Expected a collection task fixture');
+    const latestTask = {
+      ...baseTask,
+      id: 'collection-latest',
+      targetDomains: ['one.example'],
+      capturedCount: 1_100,
+      filteredCount: 1_000,
+      eligibleCount: 0,
+      createdAt: '2026-08-01T06:42:00.000Z',
+      updatedAt: '2026-08-01T06:57:00.000Z',
+    };
+    vi.mocked(api.getSnapshot).mockResolvedValue({
+      ...snapshot,
+      collection: {
+        ...snapshot.collection,
+        tasks: [baseTask, latestTask],
+      },
+    });
+    render(<App api={api} />);
+    fireEvent.click(await screen.findByRole('button', { name: '外链库' }));
+
+    const taskFilter = screen.getByLabelText('采集任务');
+    await waitFor(() => expect(taskFilter).toHaveValue('collection-latest'));
+    expect(screen.getByRole('option', {
+      name: /one\.example · 已完成 · 捕获 1100 · 2026-08-01 06:42/,
+    })).toBeVisible();
+    expect(screen.getByRole('option', {
+      name: /one\.example, two\.example · 已完成 · 捕获 8 · 2026-07-30 00:00/,
+    })).toBeVisible();
+  });
+
+  it('defaults the library to the most recently updated task', async () => {
+    const api = fakeApi();
+    const baseTask = snapshot.collection.tasks[0];
+    if (!baseTask) throw new Error('Expected a collection task fixture');
+    const createdLaterButFinishedEarlier = {
+      ...baseTask,
+      id: 'collection-created-later',
+      targetDomains: ['openfront.io'],
+      createdAt: '2026-08-01T06:41:14.353Z',
+      updatedAt: '2026-08-01T06:52:41.586Z',
+    };
+    const resumedAndFinishedLater = {
+      ...baseTask,
+      id: 'collection-updated-later',
+      targetDomains: ['openfront.io'],
+      createdAt: '2026-08-01T06:41:08.936Z',
+      updatedAt: '2026-08-01T09:02:54.582Z',
+    };
+    vi.mocked(api.getSnapshot).mockResolvedValue({
+      ...snapshot,
+      collection: {
+        ...snapshot.collection,
+        tasks: [createdLaterButFinishedEarlier, resumedAndFinishedLater],
+      },
+    });
+    render(<App api={api} />);
+    fireEvent.click(await screen.findByRole('button', { name: '外链库' }));
+
+    expect(screen.getByLabelText('采集任务'))
+      .toHaveValue('collection-updated-later');
+  });
+
+  it('preserves an explicit all-tasks selection across snapshot refreshes', () => {
+    const api = fakeApi();
+    const onChanged = vi.fn().mockResolvedValue(undefined);
+    const { rerender } = render(
+      <LibraryPage api={api} snapshot={snapshot} onChanged={onChanged} />,
+    );
+    fireEvent.change(screen.getByLabelText('采集任务'), {
+      target: { value: '' },
+    });
+
+    rerender(
+      <LibraryPage
+        api={api}
+        snapshot={{
+          ...snapshot,
+          collection: {
+            ...snapshot.collection,
+            tasks: snapshot.collection.tasks.map((task) => ({
+              ...task,
+              updatedAt: '2026-08-01T10:00:00.000Z',
+            })),
+          },
+        }}
+        onChanged={onChanged}
+      />,
+    );
+
+    expect(screen.getByLabelText('采集任务')).toHaveValue('');
+  });
+
+  it('preserves an existing task selection and falls back only when removed', async () => {
+    const api = fakeApi();
+    const onChanged = vi.fn().mockResolvedValue(undefined);
+    const baseTask = snapshot.collection.tasks[0];
+    if (!baseTask) throw new Error('Expected a collection task fixture');
+    const newerTask = {
+      ...baseTask,
+      id: 'collection-newer',
+      updatedAt: '2026-08-01T09:00:00.000Z',
+    };
+    const initialSnapshot = {
+      ...snapshot,
+      collection: {
+        ...snapshot.collection,
+        tasks: [baseTask, newerTask],
+      },
+    };
+    const { rerender } = render(
+      <LibraryPage
+        api={api}
+        snapshot={initialSnapshot}
+        onChanged={onChanged}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText('采集任务'), {
+      target: { value: baseTask.id },
+    });
+
+    rerender(
+      <LibraryPage
+        api={api}
+        snapshot={{
+          ...initialSnapshot,
+          collection: {
+            ...initialSnapshot.collection,
+            tasks: [
+              baseTask,
+              { ...newerTask, updatedAt: '2026-08-01T10:00:00.000Z' },
+            ],
+          },
+        }}
+        onChanged={onChanged}
+      />,
+    );
+    expect(screen.getByLabelText('采集任务')).toHaveValue(baseTask.id);
+
+    rerender(
+      <LibraryPage
+        api={api}
+        snapshot={{
+          ...initialSnapshot,
+          collection: {
+            ...initialSnapshot.collection,
+            tasks: [newerTask],
+          },
+        }}
+        onChanged={onChanged}
+      />,
+    );
+    await waitFor(() => expect(screen.getByLabelText('采集任务'))
+      .toHaveValue(newerTask.id));
+  });
+
+  it('scopes library reason choices to the selected task and filters', async () => {
+    const api = fakeApi();
+    const baseTask = snapshot.collection.tasks[0];
+    const baseRecord = snapshot.library.records[0];
+    if (!baseTask || !baseRecord) throw new Error('Expected UI test fixtures');
+    const otherTask = {
+      ...baseTask,
+      id: 'collection-other',
+      targetDomains: ['other.example'],
+      createdAt: '2026-07-29T00:00:00.000Z',
+      updatedAt: '2026-07-29T00:10:00.000Z',
+    };
+    vi.mocked(api.getSnapshot).mockResolvedValue({
+      ...snapshot,
+      collection: {
+        ...snapshot.collection,
+        tasks: [baseTask, otherTask],
+      },
+      library: {
+        ...snapshot.library,
+        records: [
+          {
+            ...baseRecord,
+            state: 'filtered_out',
+            filterReason: 'domain_probe_limit',
+          },
+          {
+            ...baseRecord,
+            id: 'library-other',
+            collectionTaskId: otherTask.id,
+            targetDomain: 'other.example',
+            sourceUrl: 'https://other.example/post/',
+            sourceDomain: 'other.example',
+            state: 'filtered_out',
+            filterReason: 'domain_deduplicated',
+          },
+        ],
+      },
+    });
+    render(<App api={api} />);
+    fireEvent.click(await screen.findByRole('button', { name: '外链库' }));
+    fireEvent.change(screen.getByLabelText('状态'), {
+      target: { value: '' },
+    });
+
+    expect(screen.getByRole('option', { name: 'domain_probe_limit' }))
+      .toBeVisible();
+    expect(screen.queryByRole('option', { name: 'domain_deduplicated' }))
+      .not.toBeInTheDocument();
+  });
+
+  it('clears checked rows when a library filter hides them', async () => {
+    const api = fakeApi();
+    render(<App api={api} />);
+    fireEvent.click(await screen.findByRole('button', { name: '外链库' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /blog\.example/ }));
+    expect(screen.getByText('已选择 1')).toBeVisible();
+
+    fireEvent.change(screen.getByLabelText('状态'), {
+      target: { value: 'filtered_out' },
+    });
+
+    expect(screen.getByText('已选择 0')).toBeVisible();
+    expect(screen.getByRole('button', { name: '加入发布队列' }))
+      .toBeDisabled();
   });
 
   it('keeps settings usable when a previous background returns a legacy snapshot', async () => {
@@ -642,7 +959,12 @@ describe('Side Panel workflow', () => {
     fireEvent.click(screen.getByRole('button', { name: '项目' }));
 
     expect(screen.getByLabelText('项目名称')).toBeVisible();
-    expect(screen.getByLabelText('AI 模型')).toBeVisible();
+    expect(screen.getByLabelText('AI 提供方'))
+      .toHaveValue('evolink-deepseek-v4');
+    expect(screen.getByLabelText('AI 模型'))
+      .toHaveValue('deepseek-v4-flash');
+    expect(screen.getByLabelText('AI Base URL'))
+      .toHaveValue('https://direct.evolink.ai/v1');
     expect(screen.getByLabelText('外链数据源')).toBeVisible();
   });
 });

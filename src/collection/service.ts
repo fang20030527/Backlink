@@ -169,7 +169,13 @@ export class CollectionService {
           probedAt: now.toISOString(),
           updatedAt: now.toISOString(),
         });
-      } catch {
+      } catch (error) {
+        if (
+          error instanceof Error
+          && error.message === 'candidate_permission_missing'
+        ) {
+          throw error;
+        }
         updates.push({
           ...record,
           state: 'ineligible',

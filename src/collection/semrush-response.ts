@@ -15,6 +15,7 @@ const ALIASES = {
     'authority_score',
     'authorityScore',
     'ascore',
+    'domain_ascore',
     'domain_score',
   ],
   followType: ['follow_type', 'followType', 'nofollow', 'is_nofollow'],
@@ -26,6 +27,9 @@ const RAW_METRIC_ALLOWLIST = new Set<string>([
   'first_seen',
   'last_seen',
   'target_url',
+  'text',
+  'newlink',
+  'lostlink',
 ]);
 
 type JsonRecord = Record<string, unknown>;
@@ -42,7 +46,12 @@ export class SemrushSchemaError extends Error {
 
 export function matchesSemrushBacklinkEndpoint(url: string): boolean {
   try {
-    return new URL(url).pathname.toLowerCase().includes('/backlinks/webapi2');
+    const endpoint = new URL(url);
+    return (
+      endpoint.pathname.toLowerCase().includes('/backlinks/webapi2')
+      && endpoint.searchParams.get('action') === 'report'
+      && endpoint.searchParams.get('type') === 'backlinks'
+    );
   } catch {
     return false;
   }
@@ -71,11 +80,16 @@ function explicitRows(json: unknown): unknown[] {
   }
 
   const data = isRecord(json.data) ? json.data : null;
+  const backlinks = isRecord(json.backlinks) ? json.backlinks : null;
+  const dataBacklinks = isRecord(data?.backlinks) ? data.backlinks : null;
   const candidates = [
+    Array.isArray(json.data) ? json.data : null,
     data?.rows,
-    data?.backlinks,
+    Array.isArray(data?.backlinks) ? data.backlinks : null,
+    dataBacklinks?.data,
     json.rows,
-    json.backlinks,
+    Array.isArray(json.backlinks) ? json.backlinks : null,
+    backlinks?.data,
   ];
   const rows = candidates.find(Array.isArray);
   if (!rows) {
@@ -106,6 +120,31 @@ function normalizeActivity(value: unknown): string {
   if (value === true) return 'active';
   if (value === false) return 'inactive';
   return normalizeString(value);
+}
+
+function normalizeLinkType(row: JsonRecord): string {
+  const explicit = aliasValue(row, ALIASES.linkType);
+  if (explicit !== undefined) return normalizeString(explicit);
+  for (const type of ['text', 'image', 'form', 'frame'] as const) {
+    if (row[type] === true) return type;
+  }
+  return '';
+}
+
+function normalizeRowActivity(row: JsonRecord): string {
+  const explicit = aliasValue(row, ALIASES.activityStatus);
+  if (explicit !== undefined) return normalizeActivity(explicit);
+  if (row.lostlink === true) return 'lost';
+  if (row.lostlink === false) return 'active';
+  return '';
+}
+
+function normalizeNewLostStatus(row: JsonRecord): string {
+  const explicit = aliasValue(row, ALIASES.newLostStatus);
+  if (explicit !== undefined) return normalizeString(explicit);
+  if (row.lostlink === true) return 'lost';
+  if (row.newlink === true) return 'new';
+  return '';
 }
 
 function normalizeFollow(value: unknown): string {
@@ -175,13 +214,9 @@ export function parseSemrushResponse(json: unknown): CapturedSemrushRow[] {
         aliasValue(value, ALIASES.sourceDomain),
         sourceUrl,
       ),
-      linkType: normalizeString(aliasValue(value, ALIASES.linkType)),
-      activityStatus: normalizeActivity(
-        aliasValue(value, ALIASES.activityStatus),
-      ),
-      newLostStatus: normalizeString(
-        aliasValue(value, ALIASES.newLostStatus),
-      ),
+      linkType: normalizeLinkType(value),
+      activityStatus: normalizeRowActivity(value),
+      newLostStatus: normalizeNewLostStatus(value),
       authorityScore: normalizeAuthorityScore(
         aliasValue(value, ALIASES.authorityScore),
       ),

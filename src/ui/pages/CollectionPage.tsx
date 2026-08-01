@@ -1,24 +1,18 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import type { CollectionTask } from '../../collection/models';
 import type { MirrorTabSummary } from '../../platform/collection-controller';
 import type { UiApi, UiSnapshot } from '../api';
-
-const STATUS_LABELS: Record<CollectionTask['status'], string> = {
-  draft: '待开始',
-  collecting: '采集中',
-  paused: '已暂停',
-  probing: '页面检测中',
-  completed: '已完成',
-  needs_attention: '需要处理',
-  stopped: '已停止',
-  failed: '失败',
-};
+import {
+  collectionStatusLabel,
+  collectionTaskProgressLabel,
+} from '../collection-task-label';
 
 const PAUSE_REASON_LABELS: Record<string, string> = {
   mirror_tab_closed: '工作标签页已关闭',
   mirror_session_missing: '采集会话已失效，请重新选择标签页',
   user_paused: '用户已暂停',
   schema_changed: 'Semrush 返回结构已变化',
+  candidate_permission_missing: '缺少候选站点访问权限，请授权后恢复',
 };
 
 export function CollectionPage({
@@ -40,6 +34,7 @@ export function CollectionPage({
     snapshot.collection.selectedTab,
   );
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const [message, setMessage] = useState('');
   const activeTask = useMemo(() => snapshot.collection.tasks.find((task) => (
     task.status === 'collecting'
@@ -48,7 +43,8 @@ export function CollectionPage({
   )), [snapshot.collection.tasks]);
 
   async function run(action: () => Promise<void>): Promise<void> {
-    if (busy) return;
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     setMessage('');
     try {
@@ -57,6 +53,7 @@ export function CollectionPage({
     } catch (reason) {
       setMessage(reason instanceof Error ? reason.message : '操作失败');
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   }
@@ -185,16 +182,18 @@ export function CollectionPage({
         )}
         {snapshot.collection.tasks.map((task) => {
           const currentTarget = task.targetDomains[task.currentTargetIndex] ?? '—';
+          const storedCount = snapshot.library.records.filter((record) => (
+            record.collectionTaskId === task.id
+          )).length;
           return (
             <article className="task-row" key={task.id}>
               <div className="task-row__head">
                 <strong>{currentTarget}</strong>
-                <span data-status={task.status}>{STATUS_LABELS[task.status]}</span>
+                <span data-status={task.status}>
+                  {collectionStatusLabel(task.status)}
+                </span>
               </div>
-              <p>
-                第 {task.currentPage} 页 · 捕获 {task.capturedCount} ·
-                过滤 {task.filteredCount} · 符合 {task.eligibleCount}
-              </p>
+              <p>{collectionTaskProgressLabel(task, storedCount)}</p>
               {task.pauseReason && (
                 <small>
                   {PAUSE_REASON_LABELS[task.pauseReason] ?? task.pauseReason}
@@ -213,9 +212,17 @@ export function CollectionPage({
                 )}
                 {(task.status === 'paused' || task.status === 'needs_attention') && (
                   <button type="button" onClick={() => void run(
-                    () => api.resumeCollection(task.id, selectedTab?.tabId),
+                    () => api.resumeCollection(
+                      task.id,
+                      selectedTab?.tabId,
+                      task.pauseReason === 'candidate_permission_missing',
+                    ),
                   )}>
-                    {task.status === 'needs_attention' ? '重新选择并恢复' : '继续'}
+                    {task.pauseReason === 'candidate_permission_missing'
+                      ? '授权候选网站并恢复'
+                      : task.status === 'needs_attention'
+                        ? '重新选择并恢复'
+                        : '继续'}
                   </button>
                 )}
                 {!['completed', 'stopped', 'failed'].includes(task.status) && (

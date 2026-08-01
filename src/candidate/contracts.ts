@@ -10,6 +10,9 @@ export interface CandidateProbePolicy {
 export interface CommentFormMap {
   adapter: 'wordpress' | 'generic';
   confidence: number;
+  /** Legacy saved audits may omit form identity; automatic publishing requires it. */
+  actionUrl?: string | undefined;
+  method?: 'get' | 'post' | undefined;
   selectors: {
     author: string;
     email: string;

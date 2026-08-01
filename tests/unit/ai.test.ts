@@ -66,7 +66,14 @@ describe('AI providers', () => {
 
     expect(fetcher).toHaveBeenCalledWith(
       'https://ai.example/v1/chat/completions',
-      expect.objectContaining({ method: 'POST' }),
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({
+          model: 'model-test',
+          messages: [{ role: 'user', content: 'Write one comment.' }],
+          temperature: 0.7,
+        }),
+      }),
     );
   });
 
@@ -96,6 +103,7 @@ describe('AI providers', () => {
           model: 'deepseek-v4-flash',
           messages: [{ role: 'user', content: 'Write one comment.' }],
           temperature: 0.7,
+          thinking: { type: 'disabled' },
         }),
       }),
     );

@@ -6,6 +6,7 @@ import {
 import type { CandidateAnalysis } from '../../src/candidate/contracts';
 import type { BacklinkQueueRow, ProjectConfig } from '../../src/core/models';
 import { DiagnosticLog } from '../../src/platform/diagnostics';
+import type { PublishInput } from '../../src/publish/publisher';
 import { WorkflowRunner } from '../../src/workflow/runner';
 
 const task = (id: string): BacklinkQueueRow => ({
@@ -77,6 +78,8 @@ const validAnalysis: CandidateAnalysis = {
   form: {
     adapter: 'wordpress',
     confidence: 1,
+    actionUrl: 'https://blog.example/wp-comments-post.php',
+    method: 'post',
     selectors: {
       author: '#author',
       email: '#email',
@@ -87,14 +90,50 @@ const validAnalysis: CandidateAnalysis = {
   },
 };
 
+type RunnerOptions = ConstructorParameters<typeof WorkflowRunner>[0];
+
+function runnerDependencies(
+  overrides: Partial<RunnerOptions> = {},
+): RunnerOptions {
+  return {
+    instanceId: 'worker-a',
+    projectId: 'project-1',
+    projects: { get: vi.fn().mockResolvedValue(project) },
+    candidate: { analyze: vi.fn().mockResolvedValue(validAnalysis) },
+    comments: { generate: vi.fn().mockResolvedValue('A relevant comment.') },
+    logs: { append: vi.fn().mockResolvedValue(undefined) },
+    domains: { upsert: vi.fn().mockResolvedValue(undefined) },
+    audits: { save: vi.fn().mockResolvedValue(undefined) },
+    queue: {
+      claimNext: vi.fn().mockResolvedValue(null),
+      transition: vi.fn(),
+    },
+    publisher: {
+      publish: vi.fn().mockResolvedValue({ result: 'filled' }),
+    },
+    state: { isPaused: vi.fn().mockResolvedValue(false) },
+    clock: () => new Date('2026-07-29T01:00:00.000Z'),
+    idFactory: () => 'attempt-1',
+    ...overrides,
+  };
+}
+
 describe('recoverable workflow', () => {
   it('skips an obstacle and continues to the next task in the bounded batch', async () => {
     const first = task('queue-1');
     const second = task('queue-2');
     const queue = {
       claimNext: vi.fn()
-        .mockResolvedValueOnce({ ...first, status: 'claimed' })
-        .mockResolvedValueOnce({ ...second, status: 'claimed' }),
+        .mockResolvedValueOnce({
+          ...first,
+          status: 'claimed',
+          claimedBy: 'worker-a',
+        })
+        .mockResolvedValueOnce({
+          ...second,
+          status: 'claimed',
+          claimedBy: 'worker-a',
+        }),
       transition: vi.fn().mockImplementation(async (
         _id,
         _from,
@@ -110,34 +149,42 @@ describe('recoverable workflow', () => {
       publish: vi.fn().mockResolvedValue({ result: 'filled' }),
     };
     const audits = { save: vi.fn().mockResolvedValue(undefined) };
-    const runner = new WorkflowRunner({
-      instanceId: 'worker-a',
+    const runner = new WorkflowRunner(runnerDependencies({
       queue,
-      projects: { get: vi.fn().mockResolvedValue(project) },
       candidate,
-      comments: { generate: vi.fn().mockResolvedValue('A relevant comment.') },
       publisher,
-      logs: { append: vi.fn() },
-      domains: { upsert: vi.fn() },
       audits,
-      state: { isPaused: vi.fn().mockResolvedValue(false) },
-      clock: () => new Date('2026-07-29T01:00:00.000Z'),
-    });
+    }));
 
     await runner.runBatch(2);
 
+    expect(queue.claimNext).toHaveBeenNthCalledWith(
+      1,
+      'worker-a',
+      new Date('2026-07-29T01:00:00.000Z'),
+      'project-1',
+    );
     expect(queue.claimNext).toHaveBeenCalledTimes(2);
     expect(queue.transition).toHaveBeenCalledWith(
       'queue-1',
       'processing',
       'skipped',
-      { skipReason: 'captcha' },
+      {
+        skipReason: 'captcha',
+        claimedBy: '',
+        leaseUntil: '',
+        expectedClaimedBy: 'worker-a',
+      },
     );
     expect(queue.transition).toHaveBeenCalledWith(
       'queue-2',
       'processing',
       'filled',
-      {},
+      {
+        claimedBy: '',
+        leaseUntil: '',
+        expectedClaimedBy: 'worker-a',
+      },
     );
     expect(publisher.publish).toHaveBeenCalledOnce();
     expect(audits.save).toHaveBeenCalledWith(expect.objectContaining({
@@ -148,7 +195,7 @@ describe('recoverable workflow', () => {
     }));
   });
 
-  it('records a removed body link as failed without another attempt', async () => {
+  it('persists an attempt before click and records a removed body link as terminal', async () => {
     const bodyTask = {
       ...task('queue-body'),
       linkPlacement: 'body_link_fallback' as const,
@@ -157,6 +204,7 @@ describe('recoverable workflow', () => {
       claimNext: vi.fn().mockResolvedValueOnce({
         ...bodyTask,
         status: 'claimed',
+        claimedBy: 'worker-a',
       }),
       transition: vi.fn().mockImplementation(async (
         _id,
@@ -165,16 +213,26 @@ describe('recoverable workflow', () => {
       ) => ({ ...bodyTask, status: to })),
     };
     const publisher = {
-      publish: vi.fn().mockResolvedValue({
-        result: 'comment_published_link_removed',
-        resultUrl: bodyTask.url,
+      publish: vi.fn().mockImplementation(async (input: PublishInput) => {
+        if (!input.beforeSubmit) {
+          throw new Error('Expected automatic publish to persist an attempt');
+        }
+        await input.beforeSubmit();
+        return {
+          result: 'comment_published_link_removed',
+          resultUrl: bodyTask.url,
+        };
       }),
     };
     const logs = { append: vi.fn().mockResolvedValue(undefined) };
-    const runner = new WorkflowRunner({
-      instanceId: 'worker-a',
+    const runner = new WorkflowRunner(runnerDependencies({
       queue,
-      projects: { get: vi.fn().mockResolvedValue(project) },
+      projects: {
+        get: vi.fn().mockResolvedValue({
+          ...project,
+          publishMode: 'automatic',
+        }),
+      },
       candidate: {
         analyze: vi.fn().mockResolvedValue({
           ...validAnalysis,
@@ -195,24 +253,87 @@ describe('recoverable workflow', () => {
       },
       publisher,
       logs,
-      domains: { upsert: vi.fn() },
-      audits: { save: vi.fn() },
-      state: { isPaused: vi.fn().mockResolvedValue(false) },
-      clock: () => new Date('2026-07-29T01:00:00.000Z'),
-    });
+    }));
 
     await runner.runOne();
 
-    expect(publisher.publish).toHaveBeenCalledOnce();
+    expect(queue.transition).toHaveBeenCalledWith(
+      bodyTask.id,
+      'processing',
+      'submitting',
+      {
+        submissionAttemptId: 'attempt-1',
+        submissionStartedAt: '2026-07-29T01:00:00.000Z',
+        expectedClaimedBy: 'worker-a',
+      },
+      new Date('2026-07-29T01:00:00.000Z'),
+    );
     expect(logs.append).toHaveBeenCalledWith(expect.objectContaining({
       result: 'comment_published_link_removed',
     }));
     expect(queue.transition).toHaveBeenCalledWith(
       bodyTask.id,
-      'processing',
-      'failed',
-      {},
+      'submitting',
+      'comment_published_link_removed',
+      {
+        claimedBy: '',
+        leaseUntil: '',
+        expectedClaimedBy: 'worker-a',
+      },
     );
+    expect(publisher.publish).toHaveBeenCalledOnce();
+  });
+
+  it('marks a crash after durable intent as unknown and never claims it again', async () => {
+    const interrupted = task('queue-interrupted');
+    const queue = {
+      claimNext: vi.fn()
+        .mockResolvedValueOnce({
+          ...interrupted,
+          status: 'claimed',
+          claimedBy: 'worker-a',
+        })
+        .mockResolvedValueOnce(null),
+      transition: vi.fn().mockImplementation(async (
+        _id,
+        _from,
+        to,
+      ) => ({ ...interrupted, status: to })),
+    };
+    const publisher = {
+      publish: vi.fn().mockImplementation(async (input: PublishInput) => {
+        if (!input.beforeSubmit) {
+          throw new Error('Expected automatic publish to persist an attempt');
+        }
+        await input.beforeSubmit();
+        throw new Error('worker terminated after click dispatch');
+      }),
+    };
+    const runner = new WorkflowRunner(runnerDependencies({
+      queue,
+      projects: {
+        get: vi.fn().mockResolvedValue({
+          ...project,
+          publishMode: 'automatic',
+        }),
+      },
+      publisher,
+    }));
+
+    await expect(runner.runOne()).resolves.toBe('processed');
+    await expect(runner.runOne()).resolves.toBe('idle');
+
+    expect(queue.transition).toHaveBeenCalledWith(
+      interrupted.id,
+      'submitting',
+      'submission_unknown',
+      {
+        claimedBy: '',
+        leaseUntil: '',
+        expectedClaimedBy: 'worker-a',
+      },
+    );
+    expect(publisher.publish).toHaveBeenCalledTimes(1);
   });
 });
 

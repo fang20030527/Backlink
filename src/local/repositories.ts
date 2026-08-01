@@ -118,6 +118,7 @@ export class LocalQueueRepository implements QueueStore {
   async claimNext(
     instanceId: string,
     now: Date,
+    projectId?: string,
   ): Promise<BacklinkQueueRow | null> {
     return transact(
       this.database,
@@ -128,7 +129,10 @@ export class LocalQueueRepository implements QueueStore {
           LOCAL_STORE_NAMES.queue,
           await requestResult<unknown[]>(store.getAll()),
         ).map(normalizeLocalQueueRow);
-        const candidate = rows.find((row) => isQueueClaimable(row, now));
+        const candidate = rows.find((row) => (
+          (!projectId || row.projectId === projectId)
+          && isQueueClaimable(row, now)
+        ));
         if (!candidate) return null;
         const claimed: BacklinkQueueRow = {
           ...candidate,
@@ -172,9 +176,16 @@ export class LocalQueueRepository implements QueueStore {
             `Queue row ${id} is not in expected state ${from}`,
           );
         }
+        const { expectedClaimedBy, ...storedPatch } = patch;
+        if (
+          expectedClaimedBy
+          && normalizedCurrent.claimedBy !== expectedClaimedBy
+        ) {
+          throw new Error(`Queue row ${id} is owned by another worker`);
+        }
         const next: BacklinkQueueRow = {
           ...normalizedCurrent,
-          ...patch,
+          ...storedPatch,
           status: to,
           updatedAt: now.toISOString(),
         };

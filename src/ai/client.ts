@@ -76,10 +76,15 @@ export class AiClient {
   }
 
   private callEvoLink(request: GenerateRequest): Promise<Response> {
-    return this.callChatCompletions(request);
+    return this.callChatCompletions(request, {
+      thinking: { type: 'disabled' },
+    });
   }
 
-  private callChatCompletions(request: GenerateRequest): Promise<Response> {
+  private callChatCompletions(
+    request: GenerateRequest,
+    providerOptions: Record<string, unknown> = {},
+  ): Promise<Response> {
     return this.fetcher(joinUrl(request.baseUrl, 'chat/completions'), {
       method: 'POST',
       headers: {
@@ -90,6 +95,7 @@ export class AiClient {
         model: request.model,
         messages: [{ role: 'user', content: request.prompt }],
         temperature: 0.7,
+        ...providerOptions,
       }),
     });
   }

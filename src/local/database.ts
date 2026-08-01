@@ -42,6 +42,8 @@ export function normalizeLocalQueueRow(
     libraryRecordId: row.libraryRecordId ?? '',
     collectionTaskId: row.collectionTaskId ?? '',
     linkPlacement: row.linkPlacement ?? '',
+    submissionAttemptId: row.submissionAttemptId ?? '',
+    submissionStartedAt: row.submissionStartedAt ?? '',
   };
 }
 

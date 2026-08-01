@@ -27,6 +27,8 @@ export function encodeQueueRow(row: BacklinkQueueRow): string[] {
     row.libraryRecordId,
     row.collectionTaskId,
     row.linkPlacement,
+    row.submissionAttemptId ?? '',
+    row.submissionStartedAt ?? '',
   ];
 }
 
@@ -222,6 +224,8 @@ export function decodeQueueRow(cells: string[]): BacklinkQueueRow {
     libraryRecordId: value(13),
     collectionTaskId: value(14),
     linkPlacement: value(15) as BacklinkQueueRow['linkPlacement'],
+    submissionAttemptId: value(16),
+    submissionStartedAt: value(17),
     createdAt: value(11),
     updatedAt: value(12),
   };

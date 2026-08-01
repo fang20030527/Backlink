@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { EVOLINK_DEEPSEEK_V4_PRESET } from '../ai/providers';
 import type { ProjectConfig } from '../core/models';
 
 const PROJECTS_KEY = 'projects';
@@ -27,9 +28,9 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   activeProjectId: '',
   collectionRunning: false,
   publishingRunning: false,
-  aiProvider: 'gemini',
-  aiModel: 'gemini-2.5-flash',
-  aiBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+  aiProvider: EVOLINK_DEEPSEEK_V4_PRESET.provider,
+  aiModel: EVOLINK_DEEPSEEK_V4_PRESET.model,
+  aiBaseUrl: EVOLINK_DEEPSEEK_V4_PRESET.baseUrl,
   aiApiKey: '',
   maxRows: 1_000,
   maxPages: 20,

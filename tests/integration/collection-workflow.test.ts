@@ -31,18 +31,22 @@ class MemoryArea implements StorageAreaLike {
   }
 }
 
+function capturedRow(url: string): Record<string, unknown> {
+  return {
+    source_url: url,
+    source_domain: new URL(url).hostname,
+    link_type: 'text',
+    status: 'active',
+    new_lost: 'new',
+    authority_score: 18,
+    nofollow: true,
+  };
+}
+
 function payload(url: string): unknown {
   return {
     data: {
-      rows: [{
-        source_url: url,
-        source_domain: new URL(url).hostname,
-        link_type: 'text',
-        status: 'active',
-        new_lost: 'new',
-        authority_score: 18,
-        nofollow: true,
-      }],
+      rows: [capturedRow(url)],
     },
   };
 }
@@ -60,6 +64,8 @@ const eligibleAnalysis: CandidateAnalysis = {
   form: {
     adapter: 'wordpress',
     confidence: 1,
+    actionUrl: 'https://blog.example/wp-comments-post.php',
+    method: 'post',
     selectors: {
       author: '#author',
       email: '#email',
@@ -70,7 +76,28 @@ const eligibleAnalysis: CandidateAnalysis = {
   },
 };
 
+function ineligibleAnalysis(
+  skipReason: CandidateAnalysis['skipReason'],
+): CandidateAnalysis {
+  return {
+    publishable: false,
+    skipReason,
+    title: '',
+    text: '',
+    language: 'und',
+    existingComments: [],
+    discoveredDomains: [],
+    latestCommentAt: '',
+    linkPlacement: '',
+    form: null,
+  };
+}
+
 async function harness(input?: {
+  candidateAnalysisForUrl?: (
+    url: string,
+  ) => CandidateAnalysis | Promise<CandidateAnalysis>;
+  candidateError?: Error;
   captureForDomain?: (domain: string, page: number) => unknown;
   nextResults?: Array<'clicked' | 'done'>;
   queryError?: Error;
@@ -168,7 +195,8 @@ async function harness(input?: {
       taskId: session.taskId,
       sessionId: session.sessionId,
       origin: session.origin,
-      endpoint: `${session.origin}/backlinks/webapi2`,
+      endpoint:
+        `${session.origin}/backlinks/webapi2?action=report&type=backlinks`,
       json,
     };
     await service.acceptCapture(message, {
@@ -177,16 +205,21 @@ async function harness(input?: {
     });
   }
   let nextId = 0;
-  service = new CollectionService({
+  const candidate = {
+    probe: input?.candidateError
+      ? vi.fn().mockRejectedValue(input.candidateError)
+      : vi.fn(async (url: string) => (
+        input?.candidateAnalysisForUrl?.(url) ?? eligibleAnalysis
+      )),
+  };
+  const createService = () => new CollectionService({
     stores: {
       forSettings: vi.fn().mockResolvedValue({ key: 'local', stores }),
     },
     settings,
     mirror,
     sessions,
-    candidate: {
-      probe: vi.fn().mockResolvedValue(eligibleAnalysis),
-    },
+    candidate,
     diagnostics: {
       add: vi.fn().mockResolvedValue(undefined),
     },
@@ -194,7 +227,20 @@ async function harness(input?: {
     clock: () => new Date('2026-07-30T00:00:00.000Z'),
     captureTimeoutMs: 100,
   });
-  return { service, stores, settings, mirror, sessions };
+  service = createService();
+  const restartService = () => {
+    service = createService();
+    return service;
+  };
+  return {
+    service,
+    restartService,
+    candidate,
+    stores,
+    settings,
+    mirror,
+    sessions,
+  };
 }
 
 async function drainCollection(
@@ -233,6 +279,296 @@ describe('resumable collection workflow', () => {
       ]),
     );
     expect((await service.get(task.id)).status).toBe('completed');
+  });
+
+  it('persists every completed probe before moving to the next candidate', async () => {
+    const { service, stores } = await harness({
+      captureForDomain: () => ({
+        data: {
+          rows: [
+            capturedRow('https://first.example/blog/2026/guide/'),
+            capturedRow('https://second.example/blog/2026/guide/'),
+          ],
+        },
+      }),
+    });
+    const task = await service.create({
+      projectId: 'project-1',
+      targetDomains: ['target.example'],
+      maxRows: 100,
+      maxPages: 1,
+    });
+    await service.start(task.id, 42);
+    await service.wake();
+
+    const upsert = vi.spyOn(stores.library, 'upsert');
+    await service.wake();
+
+    const probeWrites = upsert.mock.calls
+      .map(([records]) => records)
+      .filter((records) => records.some(
+        ({ state }) => state === 'eligible' || state === 'ineligible',
+      ));
+    expect(probeWrites).toHaveLength(2);
+    expect(probeWrites.every((records) => records.length === 1)).toBe(true);
+    expect(await service.get(task.id)).toMatchObject({
+      status: 'completed',
+      eligibleCount: 2,
+      filteredCount: 0,
+    });
+  });
+
+  it('probes same-domain candidates in order until one is eligible', async () => {
+    const urls = {
+      a: 'https://same.example/blog/2026/07/a/',
+      b: 'https://same.example/blog/2026/07/b/',
+      c: 'https://same.example/blog/2026/07/c/',
+    };
+    const { service, stores, candidate } = await harness({
+      captureForDomain: () => ({
+        data: {
+          rows: [
+            capturedRow(urls.a),
+            capturedRow(urls.b),
+            capturedRow(urls.c),
+          ],
+        },
+      }),
+      candidateAnalysisForUrl: (url) => (
+        url === urls.a
+          ? ineligibleAnalysis('no_comment_form')
+          : eligibleAnalysis
+      ),
+    });
+    const task = await service.create({
+      projectId: 'project-1',
+      targetDomains: ['target.example'],
+      maxRows: 100,
+      maxPages: 1,
+    });
+    await service.start(task.id, 42);
+
+    await service.wake();
+    await service.wake();
+
+    expect(candidate.probe).toHaveBeenCalledTimes(1);
+    expect(candidate.probe).toHaveBeenLastCalledWith(
+      urls.a,
+      expect.any(Object),
+    );
+    expect(await stores.library.list('project-1')).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          sourceUrl: urls.a,
+          state: 'ineligible',
+          filterReason: 'no_comment_form',
+        }),
+        expect.objectContaining({
+          sourceUrl: urls.b,
+          state: 'awaiting_probe',
+        }),
+        expect.objectContaining({
+          sourceUrl: urls.c,
+          state: 'awaiting_probe',
+        }),
+      ]),
+    );
+
+    await service.wake();
+
+    expect(candidate.probe).toHaveBeenCalledTimes(2);
+    expect(candidate.probe).toHaveBeenLastCalledWith(
+      urls.b,
+      expect.any(Object),
+    );
+    expect(await stores.library.list('project-1')).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          sourceUrl: urls.a,
+          filterReason: 'no_comment_form',
+        }),
+        expect.objectContaining({
+          sourceUrl: urls.b,
+          state: 'eligible',
+        }),
+        expect.objectContaining({
+          sourceUrl: urls.c,
+          state: 'filtered_out',
+          filterReason: 'domain_deduplicated',
+        }),
+      ]),
+    );
+    expect(await stores.queue.list()).toEqual([]);
+  });
+
+  it('resumes with the second same-domain candidate after worker restart', async () => {
+    const urls = {
+      a: 'https://same.example/blog/2026/07/a/',
+      b: 'https://same.example/blog/2026/07/b/',
+    };
+    const {
+      service,
+      restartService,
+      stores,
+      candidate,
+    } = await harness({
+      captureForDomain: () => ({
+        data: { rows: [capturedRow(urls.a), capturedRow(urls.b)] },
+      }),
+      candidateAnalysisForUrl: (url) => (
+        url === urls.a
+          ? ineligibleAnalysis('no_comment_form')
+          : eligibleAnalysis
+      ),
+    });
+    const task = await service.create({
+      projectId: 'project-1',
+      targetDomains: ['target.example'],
+      maxRows: 100,
+      maxPages: 1,
+    });
+    await service.start(task.id, 42);
+    await service.wake();
+    await service.wake();
+
+    const a = (await stores.library.list('project-1'))
+      .find(({ sourceUrl }) => sourceUrl === urls.a);
+    expect(a).toMatchObject({
+      state: 'ineligible',
+      filterReason: 'no_comment_form',
+    });
+
+    candidate.probe.mockClear();
+    await restartService().wake();
+
+    expect(candidate.probe).toHaveBeenCalledTimes(1);
+    expect(candidate.probe).toHaveBeenLastCalledWith(
+      urls.b,
+      expect.any(Object),
+    );
+    expect(await stores.library.get(a!.id)).toMatchObject({
+      state: 'ineligible',
+      filterReason: 'no_comment_form',
+    });
+  });
+
+  it('cleans pending same-domain records when an eligible winner survived restart', async () => {
+    const urls = {
+      a: 'https://same.example/blog/2026/07/a/',
+      b: 'https://same.example/blog/2026/07/b/',
+      c: 'https://same.example/blog/2026/07/c/',
+    };
+    const {
+      service,
+      restartService,
+      stores,
+      candidate,
+    } = await harness({
+      captureForDomain: () => ({
+        data: {
+          rows: [
+            capturedRow(urls.a),
+            capturedRow(urls.b),
+            capturedRow(urls.c),
+          ],
+        },
+      }),
+      candidateAnalysisForUrl: () => ineligibleAnalysis('no_comment_form'),
+    });
+    const task = await service.create({
+      projectId: 'project-1',
+      targetDomains: ['target.example'],
+      maxRows: 100,
+      maxPages: 1,
+    });
+    await service.start(task.id, 42);
+    await service.wake();
+
+    const rows = await stores.library.list('project-1');
+    const b = rows.find(({ sourceUrl }) => sourceUrl === urls.b)!;
+    const c = rows.find(({ sourceUrl }) => sourceUrl === urls.c)!;
+    await stores.library.upsert([{
+      ...b,
+      state: 'eligible',
+      filterReason: '',
+      probedAt: '2026-08-01T00:00:00.000Z',
+    }]);
+
+    candidate.probe.mockClear();
+    await restartService().wake();
+
+    expect(candidate.probe).not.toHaveBeenCalled();
+    expect(await stores.library.get(c.id)).toMatchObject({
+      state: 'filtered_out',
+      filterReason: 'domain_deduplicated',
+      dedupeWinnerId: b.id,
+    });
+  });
+
+  it('automatically probes at most three candidates from one hostname', async () => {
+    const urls = [0, 1, 2, 3].map(
+      (index) => `https://same.example/blog/post-${index}/`,
+    );
+    const { service, stores, candidate } = await harness({
+      captureForDomain: () => ({
+        data: { rows: urls.map(capturedRow) },
+      }),
+      candidateAnalysisForUrl: () => ineligibleAnalysis('no_comment_form'),
+    });
+    const task = await service.create({
+      projectId: 'project-1',
+      targetDomains: ['target.example'],
+      maxRows: 100,
+      maxPages: 1,
+    });
+    await service.start(task.id, 42);
+    await drainCollection(service, task.id);
+
+    expect(candidate.probe).toHaveBeenCalledTimes(3);
+    expect(await stores.library.list('project-1')).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          sourceUrl: urls[3],
+          state: 'filtered_out',
+          filterReason: 'domain_probe_limit',
+          probedAt: '',
+          dedupeWinnerId: '',
+        }),
+      ]),
+    );
+    expect(await stores.queue.list()).toEqual([]);
+  });
+
+  it('never performs more than one hundred real probes for a task', async () => {
+    const captured = Array.from({ length: 101 }, (_, index) => capturedRow(
+      `https://candidate-${index}.example/blog/2026/07/post/`,
+    ));
+    const { service, stores, candidate } = await harness({
+      captureForDomain: () => ({ data: { rows: captured } }),
+      candidateAnalysisForUrl: () => ineligibleAnalysis('no_comment_form'),
+    });
+    const task = await service.create({
+      projectId: 'project-1',
+      targetDomains: ['target.example'],
+      maxRows: 101,
+      maxPages: 1,
+    });
+    await service.start(task.id, 42);
+
+    await drainCollection(service, task.id);
+
+    const records = await stores.library.list('project-1');
+    expect(candidate.probe).toHaveBeenCalledTimes(100);
+    expect(records.filter(({ probedAt }) => Boolean(probedAt))).toHaveLength(100);
+    expect(records).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        state: 'filtered_out',
+        filterReason: 'global_probe_limit',
+        probedAt: '',
+        dedupeWinnerId: '',
+      }),
+    ]));
+    expect(await stores.queue.list()).toEqual([]);
   });
 
   it('stops a target after two pages without a new first-layer URL', async () => {
@@ -275,6 +611,55 @@ describe('resumable collection workflow', () => {
     });
   });
 
+  it('pauses for candidate access instead of misclassifying every page', async () => {
+    const { service, stores } = await harness({
+      candidateError: new Error('candidate_permission_missing'),
+    });
+    const task = await service.create({
+      projectId: 'project-1',
+      targetDomains: ['target.example'],
+      maxRows: 100,
+      maxPages: 1,
+    });
+    await service.start(task.id, 42);
+    await service.wake();
+    await service.wake();
+
+    expect(await service.get(task.id)).toMatchObject({
+      status: 'needs_attention',
+      resumeStatus: 'probing',
+      pauseReason: 'candidate_permission_missing',
+    });
+    expect(await stores.library.list('project-1')).toEqual([
+      expect.objectContaining({ state: 'awaiting_probe' }),
+    ]);
+  });
+
+  it('keeps a library record pending when manual reprobe lacks access', async () => {
+    const { service, stores } = await harness({
+      candidateError: new Error('candidate_permission_missing'),
+    });
+    const task = await service.create({
+      projectId: 'project-1',
+      targetDomains: ['target.example'],
+      maxRows: 100,
+      maxPages: 1,
+    });
+    await service.start(task.id, 42);
+    await service.wake();
+    await service.wake();
+    const [record] = await stores.library.list('project-1');
+    if (!record) throw new Error('Expected a pending library record');
+
+    await expect(service.reprobeLibraryRecords([record.id])).rejects.toThrow(
+      'candidate_permission_missing',
+    );
+    expect(await stores.library.get(record.id)).toMatchObject({
+      state: 'awaiting_probe',
+      filterReason: '',
+    });
+  });
+
   it('rejects a second active collection task', async () => {
     const { service } = await harness();
     const first = await service.create({
@@ -313,7 +698,8 @@ describe('resumable collection workflow', () => {
       taskId: task.id,
       sessionId: 'stale',
       origin: session.origin,
-      endpoint: `${session.origin}/backlinks/webapi2`,
+      endpoint:
+        `${session.origin}/backlinks/webapi2?action=report&type=backlinks`,
       json: payload('https://one.example/blog/guide/'),
     }, {
       tab: { id: 42, url: `${session.origin}/tool` },

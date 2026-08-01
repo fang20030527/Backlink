@@ -16,6 +16,8 @@ export const SHEET_HEADERS = {
     'library_record_id',
     'collection_task_id',
     'link_placement',
+    'submission_attempt_id',
+    'submission_started_at',
   ],
   published_log: [
     'id',
@@ -130,5 +132,5 @@ export async function ensureSchema(
     await api.writeValues(spreadsheetId, `${title}!A1`, [[...headers]]);
   }
 
-  await api.setDeveloperMetadata(spreadsheetId, 'schema_version', '2');
+  await api.setDeveloperMetadata(spreadsheetId, 'schema_version', '3');
 }

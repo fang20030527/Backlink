@@ -2,13 +2,56 @@ import type { CapturedSemrushRow } from './models';
 import type { SemrushFilterReason } from './semrush-filter';
 
 const POSITIVE_SEGMENTS = new Set(['blog', 'post', 'article', 'news']);
-const REJECTED_FIRST_SEGMENTS = new Set([
-  'tag',
-  'category',
+const ARTICLE_PAGE_EXTENSIONS = new Set(['.htm', '.html', '.php']);
+const LISTING_SEGMENTS = new Set([
+  'archive',
   'author',
-  'page',
+  'category',
+  'feed',
+  'search',
+  'tag',
 ]);
-const ALLOWED_EXTENSIONS = new Set(['', '.html', '.htm', '.php']);
+const SEARCH_QUERY_KEYS = new Set(['q', 's', 'search']);
+const HUMAN_READABLE_SLUG_SCORE = 2;
+const OPAQUE_PAGE_SLUG = /^page[-_](?:[a-f\d]{4,}[-_]*)+$/i;
+const REJECTED_RESOURCE_EXTENSIONS = new Set([
+  '.7z',
+  '.avi',
+  '.css',
+  '.csv',
+  '.doc',
+  '.docx',
+  '.eot',
+  '.gif',
+  '.gz',
+  '.ico',
+  '.jpeg',
+  '.jpg',
+  '.js',
+  '.json',
+  '.map',
+  '.mjs',
+  '.mov',
+  '.mp3',
+  '.mp4',
+  '.pdf',
+  '.png',
+  '.ppt',
+  '.pptx',
+  '.rar',
+  '.rss',
+  '.svg',
+  '.tar',
+  '.ttf',
+  '.webm',
+  '.webp',
+  '.woff',
+  '.woff2',
+  '.xls',
+  '.xlsx',
+  '.xml',
+  '.zip',
+]);
 const CALENDAR_PATH = /\/\d{4}\/(?:0?[1-9]|1[0-2])(?:\/(?:0?[1-9]|[12]\d|3[01]))?(?:\/|$)/;
 
 export interface UrlDecision {
@@ -21,22 +64,48 @@ export interface UrlDecision {
   ruleId: string;
 }
 
-export interface RankedLoser {
-  row: CapturedSemrushRow;
+export interface RankedCandidate<T extends CapturedSemrushRow> {
+  row: T;
   score: number;
-  winner: CapturedSemrushRow;
-}
-
-export interface RankedWinner {
-  winner: CapturedSemrushRow;
-  winnerScore: number;
-  losers: RankedLoser[];
 }
 
 function extension(pathname: string): string {
   const finalSegment = pathname.split('/').filter(Boolean).at(-1) ?? '';
   const match = /\.[a-z\d]+$/i.exec(finalSegment);
   return match?.[0].toLowerCase() ?? '';
+}
+
+function isExplicitListingOrSearch(url: URL, segments: string[]): boolean {
+  if (url.hostname.toLowerCase().split('.').includes('search')) return true;
+  if (segments.some((segment) => LISTING_SEGMENTS.has(segment))) return true;
+  if (segments.some((segment, index) => (
+    segment === 'page' && /^\d+$/.test(segments[index + 1] ?? '')
+  ))) {
+    return true;
+  }
+  return [...url.searchParams.keys()].some(
+    (key) => SEARCH_QUERY_KEYS.has(key.toLowerCase()),
+  );
+}
+
+function humanReadableArticleSlug(pathname: string): boolean {
+  const encodedSlug = pathname.split('/').filter(Boolean).at(-1) ?? '';
+  let slug = encodedSlug;
+  try {
+    slug = decodeURIComponent(encodedSlug);
+  } catch {
+    // Keep the encoded value; malformed percent escapes are not a reason to
+    // reject an otherwise valid candidate URL.
+  }
+  const fileExtension = extension(slug);
+  const withoutExtension = ARTICLE_PAGE_EXTENSIONS.has(fileExtension)
+    ? slug.slice(0, -fileExtension.length)
+    : slug;
+  if (OPAQUE_PAGE_SLUG.test(withoutExtension)) return false;
+  const meaningfulWords = withoutExtension
+    .split(/[-_]+/u)
+    .filter((word) => (word.match(/\p{L}/gu)?.length ?? 0) >= 2);
+  return meaningfulWords.length >= 3;
 }
 
 export function scoreArticleUrl(rawUrl: string): UrlDecision {
@@ -63,18 +132,17 @@ export function scoreArticleUrl(rawUrl: string): UrlDecision {
       ruleId: 'homepage',
     };
   }
-  const firstSegment = segments[0] ?? '';
-  if (REJECTED_FIRST_SEGMENTS.has(firstSegment)) {
+  if (isExplicitListingOrSearch(url, segments)) {
     return {
       keep: false,
       score: 0,
       reason: 'non_article_url',
-      ruleId: `listing:${firstSegment}`,
+      ruleId: 'listing_or_search',
     };
   }
 
   const fileExtension = extension(url.pathname);
-  if (!ALLOWED_EXTENSIONS.has(fileExtension)) {
+  if (REJECTED_RESOURCE_EXTENSIONS.has(fileExtension)) {
     return {
       keep: false,
       score: 0,
@@ -86,14 +154,8 @@ export function scoreArticleUrl(rawUrl: string): UrlDecision {
   let score = 0;
   if (segments.some((segment) => POSITIVE_SEGMENTS.has(segment))) score += 4;
   if (CALENDAR_PATH.test(url.pathname)) score += 3;
-  if (segments.length >= 2) score += 2;
-  if (score === 0) {
-    return {
-      keep: false,
-      score: 0,
-      reason: 'non_article_url',
-      ruleId: 'no_article_signal',
-    };
+  if (humanReadableArticleSlug(url.pathname)) {
+    score += HUMAN_READABLE_SLUG_SCORE;
   }
   return { keep: true, score, reason: '', ruleId: '' };
 }
@@ -107,32 +169,27 @@ function newPriority(row: CapturedSemrushRow): number {
 }
 
 function normalizedDomain(row: CapturedSemrushRow): string {
-  if (row.sourceDomain.trim()) return row.sourceDomain.trim().toLowerCase();
   try {
-    return new URL(row.sourceUrl).hostname.toLowerCase();
+    return new URL(row.sourceUrl).hostname.toLowerCase().replace(/\.+$/, '');
   } catch {
-    return '';
+    return row.sourceDomain.trim().toLowerCase().replace(/\.+$/, '');
   }
 }
 
-export function selectDomainWinners(
-  rows: readonly CapturedSemrushRow[],
-): Map<string, RankedWinner> {
-  const grouped = new Map<
-    string,
-    Array<{ row: CapturedSemrushRow; score: number }>
-  >();
+export function rankDomainCandidates<T extends CapturedSemrushRow>(
+  rows: readonly T[],
+): Map<string, RankedCandidate<T>[]> {
+  const grouped = new Map<string, RankedCandidate<T>[]>();
   for (const row of rows) {
     const decision = scoreArticleUrl(row.sourceUrl);
     const domain = normalizedDomain(row);
     if (!decision.keep || !domain) continue;
-    const current = grouped.get(domain) ?? [];
-    current.push({ row, score: decision.score });
-    grouped.set(domain, current);
+    const candidates = grouped.get(domain) ?? [];
+    candidates.push({ row, score: decision.score });
+    grouped.set(domain, candidates);
   }
 
-  const result = new Map<string, RankedWinner>();
-  for (const [domain, candidates] of grouped) {
+  for (const candidates of grouped.values()) {
     candidates.sort((left, right) => (
       right.score - left.score
       || activityPriority(right.row) - activityPriority(left.row)
@@ -140,17 +197,6 @@ export function selectDomainWinners(
       || left.row.sourceIndex - right.row.sourceIndex
       || left.row.sourceUrl.localeCompare(right.row.sourceUrl)
     ));
-    const selected = candidates[0];
-    if (!selected) continue;
-    result.set(domain, {
-      winner: selected.row,
-      winnerScore: selected.score,
-      losers: candidates.slice(1).map((candidate) => ({
-        row: candidate.row,
-        score: candidate.score,
-        winner: selected.row,
-      })),
-    });
   }
-  return result;
+  return grouped;
 }

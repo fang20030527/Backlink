@@ -53,30 +53,16 @@ export function PublishingPage({
       </div>
 
       {tab === 'audit' ? (
-        <AuditPage api={api} snapshot={snapshot} />
+        <AuditPage api={api} snapshot={snapshot} onChanged={onChanged} />
       ) : (
         <>
           <div className="metric-grid metric-grid--four">
-            <StatusCard
-              value={snapshot.publishing.metrics.pending}
-              label="待处理"
-              tone="ink"
-            />
-            <StatusCard
-              value={snapshot.publishing.metrics.skipped}
-              label="已跳过"
-              tone="warning"
-            />
-            <StatusCard
-              value={snapshot.publishing.metrics.published}
-              label="外链成功"
-              tone="success"
-            />
-            <StatusCard
-              value={snapshot.publishing.metrics.linkRemoved}
-              label="链接被移除"
-              tone="warning"
-            />
+            <StatusCard value={snapshot.publishing.metrics.pending} label="待处理" tone="ink" />
+            <StatusCard value={snapshot.publishing.metrics.published} label="外链成功" tone="success" />
+            <StatusCard value={snapshot.publishing.metrics.pendingModeration} label="待审核" tone="warning" />
+            <StatusCard value={snapshot.publishing.metrics.unknown} label="结果未知" tone="warning" />
+            <StatusCard value={snapshot.publishing.metrics.linkRemoved} label="链接被移除" tone="warning" />
+            <StatusCard value={snapshot.publishing.metrics.failed} label="明确失败" tone="warning" />
           </div>
           <article className="current-task">
             <span className="eyebrow">Current publishing task</span>

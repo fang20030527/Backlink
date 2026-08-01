@@ -54,6 +54,7 @@ describe('runtime UI API', () => {
 
   it('requests the exact selected mirror origin from a user gesture', async () => {
     const request = vi.fn().mockResolvedValue(true);
+    const contains = vi.fn().mockResolvedValue(false);
     const sendMessage = vi.fn().mockResolvedValue({
       ok: true,
       data: {
@@ -69,7 +70,7 @@ describe('runtime UI API', () => {
           url: 'https://mirror.example/tool',
         }),
       },
-      permissions: { request },
+      permissions: { contains, request },
       runtime: { sendMessage },
     });
 
@@ -82,6 +83,115 @@ describe('runtime UI API', () => {
       type: 'UI_ACTION',
       action: 'selectMirrorTab',
       payload: { tabId: 42 },
+    });
+  });
+
+  it('requests candidate-site access only from explicit probe resume', async () => {
+    const events: string[] = [];
+    let granted = false;
+    const contains = vi.fn(async () => granted);
+    const request = vi.fn(async () => {
+      events.push('candidate-access');
+      granted = true;
+      return true;
+    });
+    const sendMessage = vi.fn(async (message: {
+      action: string;
+    }) => {
+      events.push(message.action);
+      return {
+        ok: true,
+        data: message.action === 'createCollection' ? 'task-1' : undefined,
+      };
+    });
+    vi.stubGlobal('chrome', {
+      permissions: { contains, request },
+      runtime: { sendMessage },
+    });
+    const api = createRuntimeUiApi();
+
+    const taskId = await api.createCollection({
+      projectId: 'project-1',
+      targetDomainsText: 'openfront.io',
+      maxRows: 1_000,
+      maxPages: 20,
+    });
+    await api.startCollection(taskId, 42);
+    await api.resumeCollection(taskId, 42, true);
+
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledWith({
+      origins: ['http://*/*', 'https://*/*'],
+    });
+    expect(events).toEqual([
+      'createCollection',
+      'startCollection',
+      'candidate-access',
+      'resumeCollection',
+    ]);
+  });
+
+  it('rechecks candidate access after revocation in the same UI instance', async () => {
+    let granted = false;
+    const contains = vi.fn(async () => granted);
+    const request = vi.fn(async () => {
+      granted = true;
+      return true;
+    });
+    const sendMessage = vi.fn(async (message: { action: string }) => ({
+      ok: true,
+      data: message.action === 'createCollection' ? 'task-1' : undefined,
+    }));
+    vi.stubGlobal('chrome', {
+      permissions: { contains, request },
+      runtime: { sendMessage },
+    });
+    const api = createRuntimeUiApi();
+
+    const taskId = 'task-1';
+    await api.resumeCollection(taskId, 42, true);
+    granted = false;
+    await api.resumeCollection(taskId, 42, true);
+
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it('requests exact selected origins before reprobing library records', async () => {
+    const contains = vi.fn().mockResolvedValue(false);
+    const request = vi.fn().mockResolvedValue(true);
+    const sendMessage = vi.fn(async (message: { action: string }) => ({
+      ok: true,
+      data: message.action === 'getSnapshot'
+        ? {
+            library: {
+              records: [
+                {
+                  id: 'record-1',
+                  sourceUrl: 'https://blog.example/post/',
+                },
+                {
+                  id: 'record-2',
+                  sourceUrl: 'https://other.example/post/',
+                },
+              ],
+            },
+          }
+        : 1,
+    }));
+    vi.stubGlobal('chrome', {
+      permissions: { contains, request },
+      runtime: { sendMessage },
+    });
+
+    await createRuntimeUiApi().reprobeLibraryRecords(['record-1']);
+
+    expect(request).toHaveBeenCalledWith({
+      origins: ['https://blog.example/*'],
+    });
+    expect(sendMessage).toHaveBeenLastCalledWith({
+      type: 'UI_ACTION',
+      action: 'reprobeLibraryRecords',
+      payload: { ids: ['record-1'] },
     });
   });
 });

@@ -310,7 +310,10 @@ describe('UI settings boundary', () => {
       pending: 0,
       skipped: 0,
       published: 0,
+      pendingModeration: 0,
+      unknown: 0,
       linkRemoved: 0,
+      failed: 0,
     });
     expect(result.connectionError).toBe(
       '当前浏览器需要 Web 授权，请点击“连接 Google”重新授权',

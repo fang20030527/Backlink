@@ -28,6 +28,19 @@ function plainText(value: string): string {
   return template.content.textContent ?? value;
 }
 
+function comparableUrl(value: string): string {
+  const url = new URL(value, location.href);
+  url.hash = '';
+  if (url.pathname !== '/') url.pathname = url.pathname.replace(/\/+$/, '');
+  return url.href;
+}
+
+function submittedCommentContainer(element: HTMLElement): HTMLElement {
+  return element.closest<HTMLElement>(
+    '.comment, [itemprop="comment"], li[id^="comment-"]',
+  ) ?? element;
+}
+
 function submissionSignals(input?: {
   submittedComment: string;
   expectedLinkUrl: string;
@@ -49,12 +62,11 @@ function submissionSignals(input?: {
     ))
     : undefined;
   const submittedLinkFound = input?.expectedLinkUrl && submittedElement
-    ? [...submittedElement.querySelectorAll<HTMLAnchorElement>('a[href]')]
+    ? [...submittedCommentContainer(submittedElement)
+      .querySelectorAll<HTMLAnchorElement>('a[href]')]
       .some((anchor) => {
         try {
-          return new URL(anchor.href).href === new URL(
-            input.expectedLinkUrl,
-          ).href;
+          return comparableUrl(anchor.href) === comparableUrl(input.expectedLinkUrl);
         } catch {
           return false;
         }

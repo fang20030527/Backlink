@@ -20,6 +20,8 @@ export const wordpressCommentAdapter: CommentFormAdapter = {
     return {
       adapter: 'wordpress',
       confidence: 1,
+      actionUrl: form.action,
+      method: form.method.toLowerCase() === 'post' ? 'post' : 'get',
       selectors: {
         ...WORDPRESS_REQUIRED_SELECTORS,
         website: form.querySelector('#url') ? '#url' : null,

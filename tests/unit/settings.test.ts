@@ -68,7 +68,35 @@ describe('project settings', () => {
       storageMode: 'local',
       collectionRunning: false,
       publishingRunning: false,
+      aiProvider: 'evolink-deepseek-v4',
+      aiModel: 'deepseek-v4-flash',
+      aiBaseUrl: 'https://direct.evolink.ai/v1',
     });
+  });
+
+  it('preserves an explicitly stored Gemini configuration', async () => {
+    const area = new MemoryStorageArea();
+    area.values.appSettings = {
+      ...DEFAULT_APP_SETTINGS,
+      aiProvider: 'gemini',
+      aiModel: 'gemini-2.5-flash',
+      aiBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+    };
+
+    await expect(new SettingsStore(area).getAppSettings())
+      .resolves.toMatchObject({
+        aiProvider: 'gemini',
+        aiModel: 'gemini-2.5-flash',
+        aiBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+      });
+  });
+
+  it('does not rewrite a stored Gemini project when defaults change', async () => {
+    const area = new MemoryStorageArea();
+    area.values.projects = [project];
+
+    await expect(new SettingsStore(area).getProjects())
+      .resolves.toEqual([project]);
   });
 
   it.each([

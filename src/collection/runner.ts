@@ -14,9 +14,14 @@ import type {
   CapturedSemrushRow,
   CollectionTask,
 } from './models';
+import {
+  buildProbeBatchPlan,
+  dedupeAfterEligible,
+  prepareInitialProbeRecords,
+} from './probe-plan';
 import { filterSemrushRow } from './semrush-filter';
 import { parseSemrushResponse } from './semrush-response';
-import { scoreArticleUrl, selectDomainWinners } from './url-ranking';
+import { scoreArticleUrl } from './url-ranking';
 
 export interface CollectionRunnerDependencies {
   tasks: CollectionTaskStore;
@@ -51,6 +56,24 @@ function targetDomain(task: CollectionTask): string {
   const domain = task.targetDomains[task.currentTargetIndex];
   if (!domain) throw new Error('collection_target_missing');
   return domain;
+}
+
+function reconcileProbeCounts(
+  task: CollectionTask,
+  records: BacklinkLibraryRecord[],
+): CollectionTask {
+  const taskRecords = records.filter((record) => (
+    record.collectionTaskId === task.id
+  ));
+  return {
+    ...task,
+    eligibleCount: taskRecords.filter(
+      ({ state }) => state === 'eligible',
+    ).length,
+    filteredCount: taskRecords.filter(
+      ({ state }) => state === 'filtered_out' || state === 'ineligible',
+    ).length,
+  };
 }
 
 export class CollectionRunner {
@@ -196,29 +219,7 @@ export class CollectionRunner {
         && row.targetDomain === domain
         && row.state === 'awaiting_probe'
       ));
-    const byUrl = new Map(candidates.map((row) => [row.sourceUrl, row]));
-    const updates: BacklinkLibraryRecord[] = [];
-    for (const ranked of selectDomainWinners(candidates)) {
-      const winner = byUrl.get(ranked[1].winner.sourceUrl);
-      if (!winner) continue;
-      updates.push({
-        ...winner,
-        urlScore: ranked[1].winnerScore,
-        updatedAt: now,
-      });
-      for (const loser of ranked[1].losers) {
-        const record = byUrl.get(loser.row.sourceUrl);
-        if (!record) continue;
-        updates.push({
-          ...record,
-          urlScore: loser.score,
-          state: 'filtered_out',
-          filterReason: 'domain_deduplicated',
-          dedupeWinnerId: winner.id,
-          updatedAt: now,
-        });
-      }
-    }
+    const updates = prepareInitialProbeRecords(candidates, now);
     if (updates.length > 0) await this.dependencies.library.upsert(updates);
     const next: CollectionTask = {
       ...task,
@@ -232,65 +233,106 @@ export class CollectionRunner {
 
   private async probeBatch(task: CollectionTask): Promise<CollectionTask> {
     const domain = targetDomain(task);
-    const candidates = (await this.dependencies.library.list(task.projectId))
-      .filter((row) => (
-        row.collectionTaskId === task.id
-        && row.targetDomain === domain
-        && row.state === 'awaiting_probe'
-      ));
-    if (candidates.length === 0) return this.advanceTarget(task);
-
+    const currentRecords = await this.dependencies.library.list(task.projectId);
+    const reconciledTask = reconcileProbeCounts(task, currentRecords);
     const now = this.dependencies.clock();
-    const updates: BacklinkLibraryRecord[] = [];
-    let eligibleAdded = 0;
-    for (const record of candidates.slice(0, 5)) {
-      try {
-        const analysis = await this.dependencies.candidate.probe(
-          record.sourceUrl,
-          {
-            allowBodyLinkFallback: (
-              this.dependencies.project.allowBodyLinkFallback
-            ),
-            requireRecentComment: true,
-            maxCommentAgeYears: 2,
-            now: now.toISOString(),
-          },
+    const taskRecords = currentRecords.filter((record) => (
+      record.collectionTaskId === task.id
+    ));
+    const currentTargetRecords = taskRecords.filter((record) => (
+      record.targetDomain === domain
+    ));
+    const plan = buildProbeBatchPlan(
+      taskRecords,
+      currentTargetRecords,
+      now.toISOString(),
+    );
+    if (plan.updates.length > 0) {
+      await this.dependencies.library.upsert(plan.updates);
+    }
+
+    for (const record of plan.candidates) {
+      const update = await this.probeRecord(record, now);
+      await this.dependencies.library.upsert([update]);
+      if (update.state === 'eligible') {
+        const refreshed = await this.dependencies.library.list(task.projectId);
+        const dedupeUpdates = dedupeAfterEligible(
+          refreshed.filter((candidate) => (
+            candidate.collectionTaskId === task.id
+            && candidate.targetDomain === domain
+          )),
+          update,
+          now.toISOString(),
         );
-        const eligible = analysis.publishable && Boolean(analysis.form);
-        if (eligible) eligibleAdded += 1;
-        updates.push({
-          ...record,
-          state: eligible ? 'eligible' : 'ineligible',
-          filterReason: eligible ? '' : (analysis.skipReason || 'page_error'),
-          pageTitle: analysis.title,
-          commentAdapter: analysis.form?.adapter ?? '',
-          latestCommentAt: analysis.latestCommentAt,
-          linkPlacement: eligible ? analysis.linkPlacement : '',
-          probedAt: now.toISOString(),
-          updatedAt: now.toISOString(),
-        });
-      } catch {
-        updates.push({
-          ...record,
-          state: 'ineligible',
-          filterReason: 'page_error',
-          probedAt: now.toISOString(),
-          updatedAt: now.toISOString(),
-        });
+        if (dedupeUpdates.length > 0) {
+          await this.dependencies.library.upsert(dedupeUpdates);
+        }
       }
     }
-    await this.dependencies.library.upsert(updates);
+
+    const refreshedRecords = await this.dependencies.library.list(
+      task.projectId,
+    );
     const next: CollectionTask = {
-      ...task,
-      eligibleCount: task.eligibleCount + eligibleAdded,
-      filteredCount: task.filteredCount + updates.length - eligibleAdded,
+      ...reconcileProbeCounts(reconciledTask, refreshedRecords),
       updatedAt: now.toISOString(),
     };
-    if (candidates.length > updates.length) {
+    const hasRemaining = refreshedRecords.some((record) => (
+      record.collectionTaskId === task.id
+      && record.targetDomain === domain
+      && record.state === 'awaiting_probe'
+    ));
+    if (hasRemaining) {
       await this.dependencies.tasks.save(next);
       return next;
     }
     return this.advanceTarget(next);
+  }
+
+  private async probeRecord(
+    record: BacklinkLibraryRecord,
+    now: Date,
+  ): Promise<BacklinkLibraryRecord> {
+    const nowIso = now.toISOString();
+    try {
+      const analysis = await this.dependencies.candidate.probe(
+        record.sourceUrl,
+        {
+          allowBodyLinkFallback: (
+            this.dependencies.project.allowBodyLinkFallback
+          ),
+          requireRecentComment: true,
+          maxCommentAgeYears: 2,
+          now: nowIso,
+        },
+      );
+      const eligible = analysis.publishable && Boolean(analysis.form);
+      return {
+        ...record,
+        state: eligible ? 'eligible' : 'ineligible',
+        filterReason: eligible ? '' : (analysis.skipReason || 'page_error'),
+        pageTitle: analysis.title,
+        commentAdapter: analysis.form?.adapter ?? '',
+        latestCommentAt: analysis.latestCommentAt,
+        linkPlacement: eligible ? analysis.linkPlacement : '',
+        probedAt: nowIso,
+        updatedAt: nowIso,
+      };
+    } catch (error) {
+      if (
+        error instanceof Error
+        && error.message === 'candidate_permission_missing'
+      ) {
+        throw error;
+      }
+      return {
+        ...record,
+        state: 'ineligible',
+        filterReason: 'page_error',
+        probedAt: nowIso,
+        updatedAt: nowIso,
+      };
+    }
   }
 
   private async advanceTarget(task: CollectionTask): Promise<CollectionTask> {

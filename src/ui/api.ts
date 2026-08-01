@@ -13,12 +13,14 @@ import type { PublishingSnapshot } from '../platform/publishing-controller';
 
 export interface AuditItem {
   id: string;
+  url: string;
   domain: string;
   language: string;
   adapter: string;
   title: string;
   comment: string;
   checks: string[];
+  filledAt: string;
 }
 
 export interface UiSnapshot {
@@ -60,7 +62,11 @@ export interface UiApi {
   selectMirrorTab(tabId: number): Promise<MirrorTabSummary>;
   startCollection(taskId: string, tabId: number): Promise<void>;
   pauseCollection(taskId: string): Promise<void>;
-  resumeCollection(taskId: string, tabId?: number): Promise<void>;
+  resumeCollection(
+    taskId: string,
+    tabId?: number,
+    grantCandidateAccess?: boolean,
+  ): Promise<void>;
   stopCollection(taskId: string): Promise<void>;
   wakeCollection(): Promise<void>;
   pickMirrorLocator(
@@ -75,6 +81,7 @@ export interface UiApi {
   pausePublishing(): Promise<void>;
   openTask(id: string): Promise<void>;
   fillAudit(id: string, comment: string): Promise<void>;
+  verifyAudit(id: string): Promise<void>;
   regenerateAudit(id: string): Promise<void>;
   skipAudit(id: string): Promise<void>;
   saveProject(project: ProjectConfig): Promise<void>;
@@ -91,6 +98,8 @@ interface RuntimeUiApiOptions {
   downloadLocalExcel?: (database: LocalDatabase) => Promise<void>;
 }
 
+const CANDIDATE_SITE_ORIGINS = ['http://*/*', 'https://*/*'];
+
 async function send<T>(action: string, payload?: unknown): Promise<T> {
   const response = await chrome.runtime.sendMessage({
     type: 'UI_ACTION',
@@ -104,6 +113,8 @@ async function send<T>(action: string, payload?: unknown): Promise<T> {
 }
 
 async function requireOrigins(origins: string[]): Promise<void> {
+  const alreadyGranted = await chrome.permissions.contains({ origins });
+  if (alreadyGranted) return;
   const granted = await chrome.permissions.request({ origins });
   if (!granted) {
     throw new Error('未授予候选页面或 AI 服务的站点访问权限');
@@ -136,6 +147,9 @@ function originPattern(value: string): string {
 export function createRuntimeUiApi(
   options: RuntimeUiApiOptions = {},
 ): UiApi {
+  const requireCandidateSiteAccess = () => (
+    requireOrigins(CANDIDATE_SITE_ORIGINS)
+  );
   const exportLocalExcel = options.downloadLocalExcel
     ?? (async (database: LocalDatabase) => {
       const { downloadLocalExcel } = await import('../local/excel-export');
@@ -162,28 +176,61 @@ export function createRuntimeUiApi(
       tabId,
     }),
     pauseCollection: (taskId) => send('pauseCollection', { taskId }),
-    resumeCollection: (taskId, tabId) => send('resumeCollection', {
-      taskId,
-      ...(tabId === undefined ? {} : { tabId }),
-    }),
+    resumeCollection: async (taskId, tabId, grantCandidateAccess = false) => {
+      // Batch candidate probing is a separate, explicitly disclosed
+      // capability. Only request all-site access from that dedicated user
+      // action, never as an implicit side effect of Semrush collection.
+      if (grantCandidateAccess) await requireCandidateSiteAccess();
+      return send('resumeCollection', {
+        taskId,
+        ...(tabId === undefined ? {} : { tabId }),
+      });
+    },
     stopCollection: (taskId) => send('stopCollection', { taskId }),
     wakeCollection: () => send('wakeCollection'),
     pickMirrorLocator: (tabId, kind) => send('pickMirrorLocator', {
       tabId,
       kind,
     }),
-    queueLibraryRecords: (ids) => send('queueLibraryRecords', { ids }),
-    reprobeLibraryRecords: (ids) => send('reprobeLibraryRecords', { ids }),
-    resetMirrorProfile: (origin) => send('resetMirrorProfile', { origin }),
-    startPublishing: async () => {
-      await requireOrigins(['http://*/*', 'https://*/*']);
-      await send('startPublishing');
+    queueLibraryRecords: async (ids) => {
+      const snapshot = await send<UiSnapshot>('getSnapshot');
+      const selected = snapshot.library.records.filter((record) => (
+        ids.includes(record.id)
+      ));
+      const origins = [...new Set(selected.map((record) => (
+        originPattern(record.sourceUrl)
+      )))];
+      if (origins.length > 0) await requireOrigins(origins);
+      return send('queueLibraryRecords', { ids });
     },
+    reprobeLibraryRecords: async (ids) => {
+      const snapshot = await send<UiSnapshot>('getSnapshot');
+      const selected = snapshot.library.records.filter((record) => (
+        ids.includes(record.id)
+      ));
+      const origins = [...new Set(selected.map((record) => (
+        originPattern(record.sourceUrl)
+      )))];
+      if (origins.length > 0) await requireOrigins(origins);
+      return send('reprobeLibraryRecords', { ids });
+    },
+    resetMirrorProfile: (origin) => send('resetMirrorProfile', { origin }),
+    startPublishing: () => send('startPublishing'),
     pausePublishing: () => send('pausePublishing'),
     openTask: (id) => send('openTask', { id }),
     fillAudit: async (id, comment) => {
-      await requireOrigins(['http://*/*', 'https://*/*']);
+      const snapshot = await send<UiSnapshot>('getSnapshot');
+      const audit = snapshot.audits.find((item) => item.id === id);
+      if (!audit) throw new Error(`Audit not found: ${id}`);
+      await requireOrigins([originPattern(audit.url)]);
       await send('fillAudit', { id, comment });
+    },
+    verifyAudit: async (id) => {
+      const snapshot = await send<UiSnapshot>('getSnapshot');
+      const audit = snapshot.audits.find((item) => item.id === id);
+      if (!audit) throw new Error(`Audit not found: ${id}`);
+      await requireOrigins([originPattern(audit.url)]);
+      await send('verifyAudit', { id });
     },
     regenerateAudit: (id) => send('regenerateAudit', { id }),
     skipAudit: (id) => send('skipAudit', { id }),

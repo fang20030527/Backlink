@@ -127,7 +127,7 @@ describe('Google Sheets schema', () => {
         values: [[...headers]],
       })),
     );
-    expect(api.metadata.get('schema_version')).toBe('2');
+    expect(api.metadata.get('schema_version')).toBe('3');
   });
 });
 
@@ -225,10 +225,10 @@ describe('Google Sheets HTTP adapter', () => {
     const api = new GoogleSheetsApi(client);
 
     await expect(
-      api.readValues('sheet-1', 'backlink_queue!A2:P'),
+      api.readValues('sheet-1', 'backlink_queue!A2:R'),
     ).resolves.toEqual([['queue-1', 'project-1']]);
     expect(client.request).toHaveBeenCalledWith(
-      '/v4/spreadsheets/sheet-1/values/backlink_queue!A2%3AP',
+      '/v4/spreadsheets/sheet-1/values/backlink_queue!A2%3AR',
     );
   });
 
@@ -247,7 +247,7 @@ describe('Google Sheets HTTP adapter', () => {
     };
     const api = new GoogleSheetsApi(client);
 
-    await expect(api.readValues('sheet-1', 'backlink_queue!A2:P'))
+    await expect(api.readValues('sheet-1', 'backlink_queue!A2:R'))
       .rejects.toThrow(
         'Google Sheets 请求过于频繁，请等待约 1 分钟后重试',
       );
@@ -310,6 +310,8 @@ const pendingRow: BacklinkQueueRow = {
   libraryRecordId: '',
   collectionTaskId: '',
   linkPlacement: '',
+  submissionAttemptId: '',
+  submissionStartedAt: '',
   createdAt: '2026-07-29T00:00:00.000Z',
   updatedAt: '2026-07-29T00:00:00.000Z',
 };
@@ -351,6 +353,29 @@ describe('queue leases', () => {
         updatedAt: '2026-07-29T02:00:00.000Z',
       }),
     ]);
+  });
+
+  it('claims only the active project and enforces the transition owner', async () => {
+    const api = new MemorySheetsApi(['backlink_queue']);
+    const repository = new QueueRepository(api, 'sheet-1');
+    await repository.upsert([
+      { ...pendingRow, id: 'queue-other', projectId: 'project-other' },
+      pendingRow,
+    ]);
+
+    const claimed = await repository.claimNext(
+      'worker-a',
+      new Date('2026-07-29T01:00:00.000Z'),
+      'project-1',
+    );
+
+    expect(claimed?.id).toBe('queue-1');
+    await expect(repository.transition(
+      'queue-1',
+      'claimed',
+      'processing',
+      { expectedClaimedBy: 'worker-b' },
+    )).rejects.toThrow('owned by another worker');
   });
 });
 

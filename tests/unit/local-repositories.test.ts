@@ -31,6 +31,8 @@ const pending: BacklinkQueueRow = {
   libraryRecordId: '',
   collectionTaskId: '',
   linkPlacement: '',
+  submissionAttemptId: '',
+  submissionStartedAt: '',
   createdAt: '2026-07-30T00:00:00.000Z',
   updatedAt: '2026-07-30T00:00:00.000Z',
 };
@@ -144,6 +146,8 @@ describe('local IndexedDB storage', () => {
         libraryRecordId: undefined,
         collectionTaskId: undefined,
         linkPlacement: undefined,
+        submissionAttemptId: undefined,
+        submissionStartedAt: undefined,
       });
     };
     await new Promise<void>((resolve, reject) => {
@@ -231,9 +235,19 @@ describe('local IndexedDB storage', () => {
     await stores.queue.transition(
       pending.id,
       'processing',
+      'submitting',
+      {
+        submissionAttemptId: 'attempt-1',
+        submissionStartedAt: '2026-07-30T02:02:00.000Z',
+      },
+      new Date('2026-07-30T02:02:00.000Z'),
+    );
+    await stores.queue.transition(
+      pending.id,
+      'submitting',
       'published',
       {},
-      new Date('2026-07-30T02:02:00.000Z'),
+      new Date('2026-07-30T02:03:00.000Z'),
     );
     await stores.queue.upsert([pending]);
 
@@ -242,9 +256,27 @@ describe('local IndexedDB storage', () => {
       expect.objectContaining({
         id: pending.id,
         status: 'published',
-        updatedAt: '2026-07-30T02:02:00.000Z',
+        submissionAttemptId: 'attempt-1',
+        updatedAt: '2026-07-30T02:03:00.000Z',
       }),
     ]);
+  });
+
+  it('rejects a transition owned by another worker', async () => {
+    const { stores } = localStores();
+    await stores.queue.upsert([{
+      ...pending,
+      status: 'claimed',
+      claimedBy: 'worker-a',
+      leaseUntil: '2026-07-30T02:05:00.000Z',
+    }]);
+
+    await expect(stores.queue.transition(
+      pending.id,
+      'claimed',
+      'processing',
+      { expectedClaimedBy: 'worker-b' },
+    )).rejects.toThrow('owned by another worker');
   });
 
   it('rejects an unexpected transition without changing the row', async () => {
@@ -252,7 +284,7 @@ describe('local IndexedDB storage', () => {
     await stores.queue.upsert([pending]);
 
     await expect(
-      stores.queue.transition('queue-1', 'processing', 'published', {}),
+      stores.queue.transition('queue-1', 'processing', 'failed', {}),
     ).rejects.toThrow('expected state processing');
     await expect(stores.queue.list()).resolves.toEqual([pending]);
   });

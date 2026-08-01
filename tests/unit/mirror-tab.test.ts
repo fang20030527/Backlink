@@ -33,12 +33,17 @@ function chromeApi(
   return {
     tabs: {
       get: vi.fn().mockResolvedValue({ id: 42, url, title: 'Mirror' }),
+      reload: vi.fn().mockResolvedValue(undefined),
+      update: vi.fn().mockResolvedValue(undefined),
     },
     permissions: {
       contains: vi.fn().mockResolvedValue(granted),
     },
     scripting: {
       executeScript: vi.fn().mockResolvedValue([{ result: null }]),
+      getRegisteredContentScripts: vi.fn().mockResolvedValue([]),
+      registerContentScripts: vi.fn().mockResolvedValue(undefined),
+      unregisterContentScripts: vi.fn().mockResolvedValue(undefined),
     },
   };
 }
@@ -48,7 +53,8 @@ const capture: MirrorCaptureEnvelope = {
   taskId: 'task-1',
   sessionId: 'session-1',
   origin: 'https://mirror.example',
-  endpoint: 'https://mirror.example/backlinks/webapi2?target=x',
+  endpoint:
+    'https://mirror.example/backlinks/webapi2?action=report&type=backlinks&target=x',
   json: { data: { rows: [] } },
 };
 
@@ -116,6 +122,66 @@ describe('selected mirror tab control', () => {
     })).resolves.toBe(false);
   });
 
+  it('registers navigation-persistent capture scripts for only the selected origin', async () => {
+    const api = chromeApi();
+    const { driver: mirror } = driver(api);
+
+    await mirror.startCapture({
+      tabId: 42,
+      taskId: 'task-1',
+      sessionId: 'session-1',
+      origin: 'https://mirror.example',
+      maxBytes: 5_000_000,
+    });
+
+    expect(api.scripting.registerContentScripts).toHaveBeenCalledWith([
+      expect.objectContaining({
+        id: 'backlink-mirror-capture-main',
+        matches: ['https://mirror.example/*'],
+        persistAcrossSessions: false,
+        runAt: 'document_start',
+        world: 'MAIN',
+      }),
+      expect.objectContaining({
+        id: 'backlink-mirror-capture-bridge',
+        matches: ['https://mirror.example/*'],
+        persistAcrossSessions: false,
+        runAt: 'document_start',
+        world: 'ISOLATED',
+      }),
+    ]);
+  });
+
+  it('reloads an already-open result for the same domain to create a fresh capture', async () => {
+    const api = chromeApi(
+      true,
+      'https://mirror.example/analytics/backlinks/backlinks/?q=openfront.io&page=1',
+    );
+    const { driver: mirror } = driver(api);
+
+    await mirror.queryDomain(42, 'openfront.io');
+
+    expect(api.tabs.reload).toHaveBeenCalledWith(42);
+    expect(api.tabs.update).not.toHaveBeenCalled();
+    expect(api.scripting.executeScript).not.toHaveBeenCalled();
+  });
+
+  it('returns an already-open result to page one before a fresh collection', async () => {
+    const api = chromeApi(
+      true,
+      'https://mirror.example/analytics/backlinks/backlinks/?q=openfront.io&page=59',
+    );
+    const { driver: mirror } = driver(api);
+
+    await mirror.queryDomain(42, 'openfront.io');
+
+    expect(api.tabs.update).toHaveBeenCalledWith(42, {
+      url: 'https://mirror.example/analytics/backlinks/backlinks/?q=openfront.io&page=1',
+    });
+    expect(api.tabs.reload).not.toHaveBeenCalled();
+    expect(api.scripting.executeScript).not.toHaveBeenCalled();
+  });
+
   it('rejects non-backlink endpoints and oversized payloads', async () => {
     const { driver: mirror } = driver();
     await mirror.select(42);
@@ -139,5 +205,94 @@ describe('selected mirror tab control', () => {
       ...capture,
       json: { data: 'payload-too-large' },
     }, sender)).resolves.toBe(false);
+  });
+
+  it('rediscovers missing locators in an existing incomplete profile', async () => {
+    const api = chromeApi();
+    vi.mocked(api.scripting.executeScript)
+      .mockResolvedValueOnce([{
+        result: {
+          search: { strategy: 'css', value: '[name="target"]' },
+          submit: { strategy: 'css', value: '[data-testid="submit"]' },
+          next: null,
+        },
+      }])
+      .mockResolvedValueOnce([{ result: 'submitted' }]);
+    const { area, driver: mirror } = driver(api);
+    const profiles = new MirrorProfileStore(area);
+    await profiles.save({
+      origin: 'https://mirror.example',
+      searchInputLocator: null,
+      submitLocator: null,
+      nextPageLocator: null,
+      updatedAt: '2026-08-01T00:00:00.000Z',
+    });
+
+    await expect(mirror.queryDomain(42, 'openfront.io')).resolves.toBeUndefined();
+    await expect(profiles.get('https://mirror.example')).resolves.toMatchObject({
+      searchInputLocator: { strategy: 'css', value: '[name="target"]' },
+      submitLocator: { strategy: 'css', value: '[data-testid="submit"]' },
+    });
+    expect(api.scripting.executeScript).toHaveBeenCalledTimes(2);
+  });
+
+  it('rediscovers stale saved locators and retries the domain query once', async () => {
+    const api = chromeApi();
+    vi.mocked(api.scripting.executeScript)
+      .mockResolvedValueOnce([{ result: 'needs_search_locator' }])
+      .mockResolvedValueOnce([{
+        result: {
+          search: { strategy: 'css', value: '[name="current-target"]' },
+          submit: { strategy: 'css', value: '[data-testid="current-submit"]' },
+          next: { strategy: 'role_text', role: 'button', value: 'Next' },
+        },
+      }])
+      .mockResolvedValueOnce([{ result: 'submitted' }]);
+    const { area, driver: mirror } = driver(api);
+    const profiles = new MirrorProfileStore(area);
+    await profiles.save({
+      origin: 'https://mirror.example',
+      searchInputLocator: { strategy: 'css', value: '[name="stale-target"]' },
+      submitLocator: { strategy: 'css', value: '[data-testid="stale-submit"]' },
+      nextPageLocator: null,
+      updatedAt: '2026-08-01T00:00:00.000Z',
+    });
+
+    await expect(mirror.queryDomain(42, 'openfront.io')).resolves.toBeUndefined();
+    await expect(profiles.get('https://mirror.example')).resolves.toMatchObject({
+      searchInputLocator: {
+        strategy: 'css',
+        value: '[name="current-target"]',
+      },
+      submitLocator: {
+        strategy: 'css',
+        value: '[data-testid="current-submit"]',
+      },
+    });
+    expect(api.scripting.executeScript).toHaveBeenCalledTimes(3);
+  });
+
+  it('discovers a pagination locator after the domain query changes pages', async () => {
+    const api = chromeApi();
+    vi.mocked(api.scripting.executeScript)
+      .mockResolvedValueOnce([{
+        result: {
+          search: { strategy: 'css', value: '[name="current-target"]' },
+          submit: { strategy: 'css', value: '[data-testid="current-submit"]' },
+          next: { strategy: 'role_text', role: 'button', value: 'Next' },
+        },
+      }])
+      .mockResolvedValueOnce([{ result: 'clicked' }]);
+    const { area, driver: mirror } = driver(api);
+    await new MirrorProfileStore(area).save({
+      origin: 'https://mirror.example',
+      searchInputLocator: { strategy: 'css', value: '[name="landing-target"]' },
+      submitLocator: { strategy: 'css', value: '[data-testid="landing-submit"]' },
+      nextPageLocator: null,
+      updatedAt: '2026-08-01T00:00:00.000Z',
+    });
+
+    await expect(mirror.nextPage(42)).resolves.toBe('clicked');
+    expect(api.scripting.executeScript).toHaveBeenCalledTimes(2);
   });
 });

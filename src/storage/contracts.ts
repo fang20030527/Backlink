@@ -10,10 +10,17 @@ import type {
   CollectionTaskStore,
 } from '../collection/contracts';
 
-export type QueueTransitionPatch = Partial<Pick<
+export interface QueueTransitionPatch extends Partial<Pick<
   BacklinkQueueRow,
-  'skipReason' | 'claimedBy' | 'leaseUntil'
->>;
+  | 'skipReason'
+  | 'claimedBy'
+  | 'leaseUntil'
+  | 'submissionAttemptId'
+  | 'submissionStartedAt'
+>> {
+  /** Optimistic owner guard; this field is never persisted. */
+  expectedClaimedBy?: string;
+}
 
 export interface QueueStore {
   upsert(rows: BacklinkQueueRow[]): Promise<void>;
@@ -21,6 +28,7 @@ export interface QueueStore {
   claimNext(
     instanceId: string,
     now: Date,
+    projectId?: string,
   ): Promise<BacklinkQueueRow | null>;
   transition(
     id: string,

@@ -3,8 +3,6 @@ import { matchesSemrushBacklinkEndpoint } from '../collection/semrush-response';
 import {
   clickNextPageInPage,
   discoverMirrorLocatorsInPage,
-  installMirrorBridgeInIsolated,
-  installMirrorCaptureInMain,
   pickMirrorLocatorInPage,
   queryMirrorDomainInPage,
 } from './mirror-injected';
@@ -28,11 +26,28 @@ export interface MirrorChromeApi {
       url?: string;
       title?: string;
     }>;
+    reload(tabId: number): Promise<void>;
+    update(
+      tabId: number,
+      updateProperties: { url: string },
+    ): Promise<unknown>;
   };
   permissions: {
     contains(permissions: { origins: string[] }): Promise<boolean>;
   };
   scripting: {
+    getRegisteredContentScripts(
+      filter?: { ids?: string[] },
+    ): Promise<Array<{ id: string }>>;
+    registerContentScripts(scripts: Array<{
+      id: string;
+      js: string[];
+      matches: string[];
+      persistAcrossSessions: boolean;
+      runAt: 'document_start';
+      world: 'ISOLATED' | 'MAIN';
+    }>): Promise<void>;
+    unregisterContentScripts(filter: { ids: string[] }): Promise<void>;
     executeScript<Args extends unknown[], T>(
       injection: chrome.scripting.ScriptInjection<Args, T>,
     ): Promise<Array<{ result?: T }>>;
@@ -54,6 +69,11 @@ export interface StartMirrorCaptureInput {
   origin: string;
   maxBytes: number;
 }
+
+const CAPTURE_MAIN_SCRIPT_ID = 'backlink-mirror-capture-main';
+const CAPTURE_BRIDGE_SCRIPT_ID = 'backlink-mirror-capture-bridge';
+const CAPTURE_MAIN_SCRIPT = 'content-scripts/mirror-capture-main.js';
+const CAPTURE_BRIDGE_SCRIPT = 'content-scripts/mirror-capture-bridge.js';
 
 function httpOrigin(rawUrl: string | undefined): string {
   if (!rawUrl) throw new Error('当前标签页没有可授权地址');
@@ -111,32 +131,97 @@ export class ChromeMirrorTabDriver {
       maxBytes: input.maxBytes,
     };
     await this.sessions.set(session);
+    await this.registerPersistentCaptureScripts(input.origin);
     await this.chromeApi.scripting.executeScript({
       target: { tabId: input.tabId, frameIds: [0] },
       world: 'ISOLATED',
-      func: installMirrorBridgeInIsolated,
-      args: [{
-        taskId: input.taskId,
-        sessionId: input.sessionId,
-        origin: input.origin,
-      }],
+      files: [CAPTURE_BRIDGE_SCRIPT],
     });
     await this.chromeApi.scripting.executeScript({
       target: { tabId: input.tabId, frameIds: [0] },
       world: 'MAIN',
-      func: installMirrorCaptureInMain,
-      args: [{
-        taskId: input.taskId,
-        sessionId: input.sessionId,
-        origin: input.origin,
-        maxBytes: input.maxBytes,
-      }],
+      files: [CAPTURE_MAIN_SCRIPT],
     });
+  }
+
+  private async registerPersistentCaptureScripts(origin: string): Promise<void> {
+    const ids = [CAPTURE_MAIN_SCRIPT_ID, CAPTURE_BRIDGE_SCRIPT_ID];
+    const existing = await this.chromeApi.scripting
+      .getRegisteredContentScripts({ ids });
+    if (existing.length > 0) {
+      await this.chromeApi.scripting.unregisterContentScripts({
+        ids: existing.map(({ id }) => id),
+      });
+    }
+    await this.chromeApi.scripting.registerContentScripts([
+      {
+        id: CAPTURE_MAIN_SCRIPT_ID,
+        js: [CAPTURE_MAIN_SCRIPT],
+        matches: [`${origin}/*`],
+        persistAcrossSessions: false,
+        runAt: 'document_start',
+        world: 'MAIN',
+      },
+      {
+        id: CAPTURE_BRIDGE_SCRIPT_ID,
+        js: [CAPTURE_BRIDGE_SCRIPT],
+        matches: [`${origin}/*`],
+        persistAcrossSessions: false,
+        runAt: 'document_start',
+        world: 'ISOLATED',
+      },
+    ]);
   }
 
   async queryDomain(tabId: number, domain: string): Promise<void> {
     const { origin } = await this.select(tabId);
-    const profile = await this.ensureProfile(tabId, origin);
+    const tab = await this.chromeApi.tabs.get(tabId);
+    if (tab.url) {
+      const current = new URL(tab.url);
+      const currentTarget = current.searchParams.get('q')
+        ?.trim().toLowerCase().replace(/\.+$/, '');
+      const requestedTarget = domain.trim().toLowerCase().replace(/\.+$/, '');
+      if (
+        current.origin === origin
+        && current.pathname.toLowerCase()
+          .includes('/analytics/backlinks/backlinks/')
+        && currentTarget === requestedTarget
+      ) {
+        if (current.searchParams.get('page') !== '1') {
+          current.searchParams.set('page', '1');
+          await this.chromeApi.tabs.update(tabId, {
+            url: current.href,
+          });
+          return;
+        }
+        await this.chromeApi.tabs.reload(tabId);
+        return;
+      }
+    }
+    let profile = await this.ensureProfile(tabId, origin);
+    let result = await this.runDomainQuery(tabId, domain, profile);
+    if (
+      result === 'needs_search_locator'
+      || result === 'needs_submit_locator'
+    ) {
+      profile = await this.refreshProfile(tabId, origin);
+      result = await this.runDomainQuery(tabId, domain, profile);
+    }
+    if (result === 'needs_search_locator') {
+      throw new Error('需要重新选择域名搜索框');
+    }
+    if (result === 'needs_submit_locator') {
+      throw new Error('需要重新选择查询按钮');
+    }
+  }
+
+  private async runDomainQuery(
+    tabId: number,
+    domain: string,
+    profile: MirrorProfile,
+  ): Promise<
+    'submitted' | 'needs_search_locator' | 'needs_submit_locator'
+  > {
     const results = await this.chromeApi.scripting.executeScript({
       target: { tabId, frameIds: [0] },
       world: 'ISOLATED',
@@ -147,18 +232,15 @@ export class ChromeMirrorTabDriver {
         submit: profile?.submitLocator ?? null,
       }],
     });
-    const result = results[0]?.result;
-    if (result === 'needs_search_locator') {
-      throw new Error('需要重新选择域名搜索框');
-    }
-    if (result === 'needs_submit_locator') {
-      throw new Error('需要重新选择查询按钮');
-    }
+    return results[0]?.result ?? 'needs_search_locator';
   }
 
   async nextPage(tabId: number): Promise<'clicked' | 'done'> {
     const { origin } = await this.select(tabId);
-    const profile = await this.ensureProfile(tabId, origin);
+    let profile = await this.ensureProfile(tabId, origin);
+    if (!profile.nextPageLocator) {
+      profile = await this.refreshProfile(tabId, origin);
+    }
     const results = await this.chromeApi.scripting.executeScript({
       target: { tabId, frameIds: [0] },
       world: 'ISOLATED',
@@ -230,7 +312,9 @@ export class ChromeMirrorTabDriver {
     origin: string,
   ): Promise<MirrorProfile> {
     const existing = await this.profiles.get(origin);
-    if (existing) return existing;
+    if (existing?.searchInputLocator && existing.submitLocator) {
+      return existing;
+    }
     const results = await this.chromeApi.scripting.executeScript({
       target: { tabId, frameIds: [0] },
       world: 'ISOLATED',
@@ -239,6 +323,30 @@ export class ChromeMirrorTabDriver {
     });
     const discovered = results[0]?.result;
     const profile = {
+      ...(existing ?? defaultProfile(origin)),
+      searchInputLocator: existing?.searchInputLocator
+        ?? discovered?.search
+        ?? null,
+      submitLocator: existing?.submitLocator ?? discovered?.submit ?? null,
+      nextPageLocator: existing?.nextPageLocator ?? discovered?.next ?? null,
+      updatedAt: new Date().toISOString(),
+    };
+    await this.profiles.save(profile);
+    return profile;
+  }
+
+  private async refreshProfile(
+    tabId: number,
+    origin: string,
+  ): Promise<MirrorProfile> {
+    const results = await this.chromeApi.scripting.executeScript({
+      target: { tabId, frameIds: [0] },
+      world: 'ISOLATED',
+      func: discoverMirrorLocatorsInPage,
+      args: [],
+    });
+    const discovered = results[0]?.result;
+    const profile: MirrorProfile = {
       origin,
       searchInputLocator: discovered?.search ?? null,
       submitLocator: discovered?.submit ?? null,

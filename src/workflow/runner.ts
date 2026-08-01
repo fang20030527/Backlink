@@ -1,4 +1,7 @@
-import type { CandidateAnalysis } from '../candidate/contracts';
+import type {
+  CandidateAnalysis,
+  CandidateProbePolicy,
+} from '../candidate/contracts';
 import { stableId } from '../core/ids';
 import type {
   BacklinkQueueRow,
@@ -17,9 +20,15 @@ import type { AuditRecord } from './audits';
 
 interface WorkflowDependencies {
   instanceId: string;
+  projectId: string;
   queue: Pick<QueueStore, 'claimNext' | 'transition'>;
   projects: { get(id: string): Promise<ProjectConfig | undefined> };
-  candidate: { analyze(url: string): Promise<CandidateAnalysis> };
+  candidate: {
+    analyze(
+      url: string,
+      policy?: CandidateProbePolicy,
+    ): Promise<CandidateAnalysis>;
+  };
   comments: {
     generate(
       task: BacklinkQueueRow,
@@ -33,6 +42,8 @@ interface WorkflowDependencies {
       project: ProjectConfig;
       form: NonNullable<CandidateAnalysis['form']>;
       comment: string;
+      policy: CandidateProbePolicy;
+      beforeSubmit: () => Promise<void>;
     }): Promise<PublishOutcome>;
   };
   logs: { append(row: PublishedLogRow): Promise<unknown> };
@@ -43,6 +54,20 @@ interface WorkflowDependencies {
   };
   state: { isPaused(): Promise<boolean> };
   clock: () => Date;
+  idFactory?: () => string;
+}
+
+function queueStatusForOutcome(
+  outcome: Exclude<PublishOutcome, { result: 'filled' }>,
+): QueueStatus {
+  switch (outcome.result) {
+    case 'published': return 'published';
+    case 'pending_moderation': return 'pending_moderation';
+    case 'comment_published_link_removed':
+      return 'comment_published_link_removed';
+    case 'unknown': return 'submission_unknown';
+    case 'failed': return 'failed';
+  }
 }
 
 export class WorkflowRunner {
@@ -54,24 +79,41 @@ export class WorkflowRunner {
     const task = await this.dependencies.queue.claimNext(
       this.dependencies.instanceId,
       now,
+      this.dependencies.projectId,
     );
     if (!task) return 'idle';
 
-    await this.dependencies.queue.transition(task.id, 'claimed', 'processing', {});
+    await this.dependencies.queue.transition(
+      task.id,
+      'claimed',
+      'processing',
+      { expectedClaimedBy: this.dependencies.instanceId },
+    );
+    const execution = { activeStatus: 'processing' as QueueStatus };
     try {
-      const analysis = await this.dependencies.candidate.analyze(task.url);
+      const project = await this.dependencies.projects.get(task.projectId);
+      if (!project) throw new Error(`Project not found: ${task.projectId}`);
+      const policy: CandidateProbePolicy = {
+        allowBodyLinkFallback: project.allowBodyLinkFallback,
+        requireRecentComment: true,
+        maxCommentAgeYears: 2,
+        now: now.toISOString(),
+      };
+      const analysis = await this.dependencies.candidate.analyze(task.url, policy);
       if (!analysis.publishable) {
         await this.dependencies.queue.transition(
           task.id,
           'processing',
           'skipped',
-          { skipReason: analysis.skipReason },
+          {
+            skipReason: analysis.skipReason,
+            claimedBy: '',
+            leaseUntil: '',
+            expectedClaimedBy: this.dependencies.instanceId,
+          },
         );
         return 'skipped';
       }
-
-      const project = await this.dependencies.projects.get(task.projectId);
-      if (!project) throw new Error(`Project not found: ${task.projectId}`);
       if (!analysis.form) throw new Error('Publishable candidate has no form map');
 
       const generatedComment = await this.dependencies.comments.generate(
@@ -79,7 +121,7 @@ export class WorkflowRunner {
         analysis,
         project,
       );
-      const comment = task.linkPlacement === 'body_link_fallback'
+      const comment = analysis.linkPlacement === 'body_link_fallback'
         ? renderSingleBodyLink(generatedComment, {
           format: formatForAdapter(analysis.form.adapter),
           url: project.siteUrl,
@@ -91,17 +133,48 @@ export class WorkflowRunner {
         project,
         form: analysis.form,
         comment,
+        policy,
+        beforeSubmit: async () => {
+          const attemptStartedAt = this.dependencies.clock();
+          await this.dependencies.queue.transition(
+            task.id,
+            'processing',
+            'submitting',
+            {
+              submissionAttemptId: this.dependencies.idFactory?.()
+                ?? crypto.randomUUID(),
+              submissionStartedAt: attemptStartedAt.toISOString(),
+              expectedClaimedBy: this.dependencies.instanceId,
+            },
+            attemptStartedAt,
+          );
+          execution.activeStatus = 'submitting';
+        },
       });
-      await this.persistOutcome(task, project, analysis, comment, outcome);
+      await this.persistOutcome(
+        task,
+        project,
+        analysis,
+        comment,
+        outcome,
+        execution.activeStatus,
+      );
       return 'processed';
     } catch (error) {
       await this.dependencies.errors?.record(error, task);
+      const terminal: QueueStatus = execution.activeStatus === 'submitting'
+        ? 'submission_unknown'
+        : 'failed';
       await this.dependencies.queue.transition(
         task.id,
-        'processing',
-        'failed',
-        {},
-      );
+        execution.activeStatus,
+        terminal,
+        {
+          claimedBy: '',
+          leaseUntil: '',
+          expectedClaimedBy: this.dependencies.instanceId,
+        },
+      ).catch(() => undefined);
       return 'processed';
     }
   }
@@ -118,6 +191,7 @@ export class WorkflowRunner {
     analysis: CandidateAnalysis,
     comment: string,
     outcome: PublishOutcome,
+    activeStatus: QueueStatus,
   ): Promise<void> {
     if (outcome.result === 'filled') {
       if (!analysis.form) throw new Error('Filled candidate has no form map');
@@ -130,7 +204,7 @@ export class WorkflowRunner {
         adapter: analysis.form.adapter,
         title: analysis.title,
         comment,
-        checks: task.linkPlacement === 'body_link_fallback'
+        checks: analysis.linkPlacement === 'body_link_fallback'
           ? ['语言一致', '正文仅一个链接', '相关性检查通过']
           : ['语言一致', '无正文链接', '相关性检查通过'],
         form: analysis.form,
@@ -140,11 +214,18 @@ export class WorkflowRunner {
         task.id,
         'processing',
         'filled',
-        {},
+        {
+          claimedBy: '',
+          leaseUntil: '',
+          expectedClaimedBy: this.dependencies.instanceId,
+        },
       );
       return;
     }
 
+    if (activeStatus !== 'submitting') {
+      throw new Error('Automatic outcome has no persisted submission attempt');
+    }
     const now = this.dependencies.clock();
     await this.dependencies.logs.append({
       id: await stableId([task.id, now.toISOString(), outcome.result]),
@@ -158,25 +239,19 @@ export class WorkflowRunner {
       resultUrl: outcome.resultUrl,
     });
 
-    if (
-      outcome.result === 'unknown'
-      || outcome.result === 'comment_published_link_removed'
-    ) {
-      await this.dependencies.queue.transition(
-        task.id,
-        'processing',
-        'failed',
-        {},
-      );
-      return;
-    }
-
+    const terminal = queueStatusForOutcome(outcome);
     await this.dependencies.queue.transition(
       task.id,
-      'processing',
-      'published',
-      {},
+      'submitting',
+      terminal,
+      {
+        claimedBy: '',
+        leaseUntil: '',
+        expectedClaimedBy: this.dependencies.instanceId,
+      },
     );
+    if (terminal !== 'published') return;
+
     const domains = await Promise.all(
       analysis.discoveredDomains.map(async (domain): Promise<DiscoveredDomainRow> => ({
         id: await stableId([task.projectId, domain]),

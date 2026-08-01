@@ -23,7 +23,7 @@
 
       async function load() {
         const response = await fetch(
-          `/backlinks/webapi2?target=${encodeURIComponent(target)}&page=${page}`,
+          `/backlinks/webapi2?action=report&type=backlinks&target=${encodeURIComponent(target)}&page=${page}`,
         );
         const json = await response.json();
         document.querySelector('#result-status').textContent =

@@ -3,9 +3,26 @@ import type { QueueStatus } from '../core/models';
 const TRANSITIONS: Readonly<Record<QueueStatus, readonly QueueStatus[]>> = {
   pending: ['claimed'],
   claimed: ['processing', 'pending'],
-  processing: ['filled', 'published', 'skipped', 'failed'],
-  filled: ['published', 'skipped', 'failed'],
+  processing: ['filled', 'submitting', 'skipped', 'failed'],
+  filled: [
+    'published',
+    'pending_moderation',
+    'comment_published_link_removed',
+    'submission_unknown',
+    'skipped',
+    'failed',
+  ],
+  submitting: [
+    'published',
+    'pending_moderation',
+    'comment_published_link_removed',
+    'submission_unknown',
+    'failed',
+  ],
   published: [],
+  pending_moderation: [],
+  comment_published_link_removed: [],
+  submission_unknown: [],
   skipped: [],
   failed: [],
 };

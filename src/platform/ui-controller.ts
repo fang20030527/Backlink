@@ -69,6 +69,7 @@ export class UiController {
         .resetMirrorProfile(this.stringFrom(payload, 'origin'));
       case 'openTask': return this.openTask(this.idFrom(payload));
       case 'fillAudit': return this.fillAudit(payload);
+      case 'verifyAudit': return this.verifyAudit(this.idFrom(payload));
       case 'regenerateAudit': return this.regenerateAudit(this.idFrom(payload));
       case 'skipAudit': return this.skipAudit(this.idFrom(payload));
       case 'saveProject': return this.saveProject(payload as ProjectConfig);
@@ -122,7 +123,7 @@ export class UiController {
       }
     }
     const current = rows.find(({ status }) => (
-      status === 'claimed' || status === 'processing'
+      status === 'claimed' || status === 'processing' || status === 'submitting'
     )) ?? null;
     const publishing = this.options.publishing
       ? await this.options.publishing.snapshot(app.publishingRunning, rows)
@@ -136,10 +137,16 @@ export class UiController {
           pending: rows.filter(({ status }) => status === 'pending').length,
           skipped: rows.filter(({ status }) => status === 'skipped').length,
           published: rows.filter(({ status }) => status === 'published').length,
-          linkRemoved: rows.filter((row) => (
-            row.status === 'failed'
-            && row.linkPlacement === 'body_link_fallback'
+          pendingModeration: rows.filter(({ status }) => (
+            status === 'pending_moderation'
           )).length,
+          unknown: rows.filter(({ status }) => (
+            status === 'submission_unknown'
+          )).length,
+          linkRemoved: rows.filter(({ status }) => (
+            status === 'comment_published_link_removed'
+          )).length,
+          failed: rows.filter(({ status }) => status === 'failed').length,
         },
       };
     let collection = {
@@ -178,15 +185,19 @@ export class UiController {
       collection,
       library,
       publishing,
-      audits: audits.map((record) => ({
-        id: record.id,
-        domain: record.domain,
-        language: record.language,
-        adapter: record.adapter,
-        title: record.title,
-        comment: record.comment,
-        checks: record.checks,
-      })),
+      audits: audits
+        .filter((record) => record.projectId === activeProject?.id)
+        .map((record) => ({
+          id: record.id,
+          url: record.url,
+          domain: record.domain,
+          language: record.language,
+          adapter: record.adapter,
+          title: record.title,
+          comment: record.comment,
+          checks: record.checks,
+          filledAt: record.filledAt ?? '',
+        })),
       projects,
       settings: {
         storageMode: app.storageMode,
@@ -244,13 +255,29 @@ export class UiController {
       this.projectForAudit(input.id),
     ]);
     if (!record) throw new Error(`Audit not found: ${input.id}`);
-    await this.options.candidate.focusAndFill(record.url, record.form, {
-      author: project.authorName,
-      email: project.authorEmail,
-      website: project.siteUrl,
+    const submissionBaseline = await this.options.candidate.focusAndFill(
+      record.url,
+      record.form,
+      {
+        author: project.authorName,
+        email: project.authorEmail,
+        website: project.siteUrl,
+        comment: input.comment,
+      },
+    );
+    await this.options.audits.save({
+      ...record,
       comment: input.comment,
+      submissionBaseline,
+      filledAt: new Date().toISOString(),
     });
-    await this.options.audits.save({ ...record, comment: input.comment });
+  }
+
+
+  private async verifyAudit(id: string): Promise<void> {
+    const record = await this.options.audits.get(id);
+    if (!record) throw new Error(`Audit not found: ${id}`);
+    await this.options.workflow.verifyFilled(record);
   }
 
   private async regenerateAudit(id: string): Promise<void> {

@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { UiApi, UiSnapshot } from '../api';
+import { collectionTaskOptionLabel } from '../collection-task-label';
 
 export function LibraryPage({
   api,
@@ -10,25 +11,73 @@ export function LibraryPage({
   snapshot: UiSnapshot;
   onChanged(): Promise<void>;
 }) {
+  const taskOptions = useMemo(() => (
+    [...snapshot.collection.tasks].sort(
+      (left, right) => (
+        right.updatedAt.localeCompare(left.updatedAt)
+        || right.createdAt.localeCompare(left.createdAt)
+        || right.id.localeCompare(left.id)
+      ),
+    )
+  ), [snapshot.collection.tasks]);
   const [state, setState] = useState('eligible');
-  const [taskId, setTaskId] = useState('');
+  const [taskId, setTaskId] = useState<string | null>(
+    () => taskOptions[0]?.id ?? null,
+  );
   const [target, setTarget] = useState('');
   const [reason, setReason] = useState('');
   const [selected, setSelected] = useState<string[]>([]);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
-  const rows = useMemo(() => snapshot.library.records.filter((row) => (
-    (!state || row.state === state)
-    && (!taskId || row.collectionTaskId === taskId)
-    && (!target || row.targetDomain === target)
-    && (!reason || row.filterReason === reason)
-  )), [snapshot.library.records, state, taskId, target, reason]);
-  const targets = [...new Set(snapshot.library.records.map(
+  const taskRecords = useMemo(() => snapshot.library.records.filter((row) => (
+    !taskId || row.collectionTaskId === taskId
+  )), [snapshot.library.records, taskId]);
+  const stateRecords = useMemo(() => taskRecords.filter((row) => (
+    !state || row.state === state
+  )), [state, taskRecords]);
+  const targets = useMemo(() => [...new Set(stateRecords.map(
     ({ targetDomain }) => targetDomain,
-  ))];
-  const reasons = [...new Set(snapshot.library.records.map(
+  ))].sort((left, right) => left.localeCompare(right)), [stateRecords]);
+  const targetRecords = useMemo(() => stateRecords.filter((row) => (
+    !target || row.targetDomain === target
+  )), [stateRecords, target]);
+  const reasons = useMemo(() => [...new Set(targetRecords.map(
     ({ filterReason }) => filterReason,
-  ).filter(Boolean))];
+  ).filter(Boolean))].sort((left, right) => (
+    left.localeCompare(right)
+  )), [targetRecords]);
+  const rows = useMemo(() => targetRecords.filter((row) => (
+    !reason || row.filterReason === reason
+  )), [reason, targetRecords]);
+  const selectedTask = taskOptions.find(({ id }) => id === taskId);
+
+  useEffect(() => {
+    setTaskId((current) => {
+      if (current === '') return current;
+      if (current && taskOptions.some(({ id }) => id === current)) {
+        return current;
+      }
+      return taskOptions[0]?.id ?? null;
+    });
+  }, [taskOptions]);
+
+  useEffect(() => {
+    if (target && !targets.includes(target)) setTarget('');
+  }, [target, targets]);
+
+  useEffect(() => {
+    if (reason && !reasons.includes(reason)) setReason('');
+  }, [reason, reasons]);
+
+  useEffect(() => {
+    const visibleIds = new Set(rows
+      .filter(({ state: rowState }) => rowState === 'eligible')
+      .map(({ id }) => id));
+    setSelected((current) => {
+      const visible = current.filter((id) => visibleIds.has(id));
+      return visible.length === current.length ? current : visible;
+    });
+  }, [rows]);
 
   async function run(action: () => Promise<number>): Promise<void> {
     if (busy) return;
@@ -58,7 +107,10 @@ export function LibraryPage({
 
       <div className="library-filters">
         <label>状态
-          <select value={state} onChange={(event) => setState(event.target.value)}>
+          <select value={state} onChange={(event) => {
+            setState(event.target.value);
+            setSelected([]);
+          }}>
             <option value="eligible">符合条件</option>
             <option value="">全部状态</option>
             <option value="awaiting_probe">等待检测</option>
@@ -67,23 +119,41 @@ export function LibraryPage({
           </select>
         </label>
         <label>采集任务
-          <select value={taskId} onChange={(event) => setTaskId(event.target.value)}>
+          <select aria-label="采集任务" value={taskId ?? ''} onChange={(event) => {
+            setTaskId(event.target.value);
+            setTarget('');
+            setReason('');
+            setSelected([]);
+          }}>
             <option value="">全部</option>
-            {snapshot.collection.tasks.map((task) => (
+            {taskOptions.map((task) => (
               <option value={task.id} key={task.id}>
-                {task.targetDomains.join(', ')}
+                {collectionTaskOptionLabel(task)}
               </option>
             ))}
           </select>
+          {selectedTask && (
+            <small aria-hidden="true">
+              任务短码 {selectedTask.id.slice(-6)} · 最近更新{' '}
+              {selectedTask.updatedAt.slice(0, 16).replace('T', ' ')}
+            </small>
+          )}
         </label>
         <label>目标域名
-          <select value={target} onChange={(event) => setTarget(event.target.value)}>
+          <select value={target} onChange={(event) => {
+            setTarget(event.target.value);
+            setReason('');
+            setSelected([]);
+          }}>
             <option value="">全部</option>
             {targets.map((value) => <option value={value} key={value}>{value}</option>)}
           </select>
         </label>
         <label>原因
-          <select value={reason} onChange={(event) => setReason(event.target.value)}>
+          <select value={reason} onChange={(event) => {
+            setReason(event.target.value);
+            setSelected([]);
+          }}>
             <option value="">全部</option>
             {reasons.map((value) => <option value={value} key={value}>{value}</option>)}
           </select>

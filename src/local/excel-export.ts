@@ -20,6 +20,8 @@ const WORKSHEETS = [
       ['libraryRecordId', '外链库记录ID'],
       ['collectionTaskId', '采集任务ID'],
       ['linkPlacement', '链接位置'],
+      ['submissionAttemptId', '提交尝试ID'],
+      ['submissionStartedAt', '提交开始时间'],
       ['createdAt', '创建时间'],
       ['updatedAt', '更新时间'],
     ],

@@ -3,10 +3,18 @@ import {
   AiRequestError,
   toAiDiagnosticDetails,
 } from '../ai/errors';
-import type { BacklinkQueueRow, ProjectConfig } from '../core/models';
+import { stableId } from '../core/ids';
+import type {
+  BacklinkQueueRow,
+  ProjectConfig,
+  PublishedLogRow,
+  QueueStatus,
+} from '../core/models';
 import { Publisher } from '../publish/publisher';
 import { PublishingHandoff } from '../publish/handoff';
 import { RateLimiter } from '../publish/rate-limit';
+import type { SubmissionOutcome } from '../publish/verify';
+import { verifySubmission } from '../publish/verify';
 import type {
   WorkflowStoreProvider,
   WorkflowStores,
@@ -34,6 +42,17 @@ interface ConfiguredContext {
   stores: WorkflowStores;
 }
 
+function statusForSubmissionOutcome(outcome: SubmissionOutcome): QueueStatus {
+  switch (outcome.result) {
+    case 'published': return 'published';
+    case 'pending_moderation': return 'pending_moderation';
+    case 'comment_published_link_removed':
+      return 'comment_published_link_removed';
+    case 'unknown': return 'submission_unknown';
+    case 'failed': return 'failed';
+  }
+}
+
 export class WorkflowService {
   private wakePromise: Promise<void> | null = null;
 
@@ -41,7 +60,11 @@ export class WorkflowService {
 
   async queueRows(): Promise<BacklinkQueueRow[]> {
     const configured = await this.configured();
-    return configured ? configured.stores.queue.list() : [];
+    return configured
+      ? (await configured.stores.queue.list()).filter(
+        (row) => row.projectId === configured.project.id,
+      )
+      : [];
   }
 
   async skipFilled(id: string): Promise<void> {
@@ -79,7 +102,12 @@ export class WorkflowService {
   async regenerate(record: AuditRecord): Promise<void> {
     const project = await this.options.settings.getProject(record.projectId);
     if (!project) throw new Error(`Project not found: ${record.projectId}`);
-    const analysis = await this.options.candidate.analyze(record.url);
+    const analysis = await this.options.candidate.analyze(record.url, {
+      allowBodyLinkFallback: project.allowBodyLinkFallback,
+      requireRecentComment: true,
+      maxCommentAgeYears: 2,
+      now: new Date().toISOString(),
+    });
     if (!analysis.publishable || !analysis.form) {
       throw new Error(`Candidate can no longer be filled: ${analysis.skipReason}`);
     }
@@ -88,24 +116,90 @@ export class WorkflowService {
       analysis,
       project,
     );
-    await this.options.audits.save({
+    const refreshed: AuditRecord = {
       ...record,
       language: analysis.language,
       adapter: analysis.form.adapter,
       title: analysis.title,
       comment,
       form: analysis.form,
-    });
+    };
+    delete refreshed.submissionBaseline;
+    delete refreshed.filledAt;
+    await this.options.audits.save(refreshed);
+  }
+
+  async verifyFilled(record: AuditRecord): Promise<SubmissionOutcome> {
+    if (!record.submissionBaseline || !record.filledAt) {
+      throw new Error('请先填入页面并由你本人明确提交评论');
+    }
+    const [project, app] = await Promise.all([
+      this.options.settings.getProject(record.projectId),
+      this.options.settings.getAppSettings(),
+    ]);
+    if (!project) throw new Error(`Project not found: ${record.projectId}`);
+    const stores = (await this.options.stores.forSettings(app)).stores;
+    const after = await this.options.candidate.verifyManualSubmission(
+      record.url,
+      record.submissionBaseline,
+      {
+        submittedComment: record.comment,
+        expectedLinkUrl: project.siteUrl,
+      },
+    );
+    const outcome = verifySubmission(
+      record.submissionBaseline,
+      after,
+      record.comment,
+      project.siteUrl,
+    );
+    const now = new Date();
+    const declaredSubmittedAt = now.toISOString();
+    const status = statusForSubmissionOutcome(outcome);
+    await stores.queue.transition(record.id, 'filled', status, {}, now);
+
+    const log: PublishedLogRow = {
+      id: await stableId([
+        record.id,
+        declaredSubmittedAt,
+        outcome.result,
+      ]),
+      queueId: record.id,
+      projectId: record.projectId,
+      url: record.url,
+      mode: 'manual',
+      comment: record.comment,
+      submittedAt: declaredSubmittedAt,
+      result: outcome.result,
+      resultUrl: outcome.resultUrl,
+    };
+    try {
+      await stores.logs.append(log);
+    } catch (error) {
+      await this.options.diagnostics.add(
+        'error',
+        'manual_submission_log_failed',
+        {
+          queueId: record.id,
+          result: outcome.result,
+        },
+      );
+    }
+    await this.options.audits.remove(record.id);
+    return outcome;
   }
 
   private async runWake(): Promise<void> {
-    const app = await this.options.settings.getAppSettings();
-    if (!app.publishingRunning) return;
     const configured = await this.configured();
     if (!configured) return;
+    await this.recoverInterruptedSubmissions(configured);
+
+    const app = await this.options.settings.getAppSettings();
+    if (!app.publishingRunning) return;
 
     const runner = new WorkflowRunner({
       instanceId: this.options.instanceId,
+      projectId: configured.project.id,
       queue: configured.stores.queue,
       projects: { get: (id) => this.options.settings.getProject(id) },
       candidate: this.options.candidate,
@@ -132,6 +226,43 @@ export class WorkflowService {
     await runner.runBatch(10);
   }
 
+  private async recoverInterruptedSubmissions(
+    configured: ConfiguredContext,
+  ): Promise<void> {
+    const now = new Date();
+    const interrupted = (await configured.stores.queue.list()).filter((row) => (
+      row.projectId === configured.project.id
+      && row.status === 'submitting'
+      && (
+        row.claimedBy === this.options.instanceId
+        || !row.leaseUntil
+        || Number.isNaN(Date.parse(row.leaseUntil))
+        || Date.parse(row.leaseUntil) <= now.getTime()
+      )
+    ));
+    for (const row of interrupted) {
+      await configured.stores.queue.transition(
+        row.id,
+        'submitting',
+        'submission_unknown',
+        {
+          claimedBy: '',
+          leaseUntil: '',
+          ...(row.claimedBy ? { expectedClaimedBy: row.claimedBy } : {}),
+        },
+        now,
+      );
+      await this.options.diagnostics.add(
+        'warning',
+        'submission_interrupted_no_retry',
+        {
+          queueId: row.id,
+          attemptId: row.submissionAttemptId ?? '',
+        },
+      );
+    }
+  }
+
   private async recordWorkflowError(
     error: unknown,
     task: BacklinkQueueRow,
@@ -146,7 +277,7 @@ export class WorkflowService {
     }
     await this.options.diagnostics.add('error', 'workflow_task_failed', {
       queueId: task.id,
-      url: task.url,
+      host: new URL(task.url).hostname,
       message: error instanceof Error ? error.message : String(error),
     });
   }

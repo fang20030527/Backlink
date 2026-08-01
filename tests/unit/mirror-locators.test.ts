@@ -3,6 +3,7 @@ import {
   elementLocator,
   findNextPageControl,
   findSearchInput,
+  findSubmitControl,
   locateElement,
   MirrorProfileStore,
 } from '../../src/platform/mirror-locators';
@@ -45,6 +46,23 @@ describe('mirror locator discovery', () => {
       .toBe('下一页');
   });
 
+  it('scopes submit discovery to an ARIA form around the search input', () => {
+    document.body.innerHTML = `
+      <div role="form" aria-label="报告设置">
+        <input placeholder="输入域名或 URL">
+        <button>分析</button>
+      </div>
+      <div role="form" aria-label="报告设置">
+        <input placeholder="输入域名或 URL">
+        <button>分析</button>
+      </div>
+    `;
+    const search = document.querySelector('input')!;
+
+    expect(findSubmitControl(document, search))
+      .toBe(document.querySelector('button'));
+  });
+
   it('generates stable locators without nth-child paths', () => {
     document.body.innerHTML = `
       <form data-testid="domain-form">
@@ -56,6 +74,69 @@ describe('mirror locator discovery', () => {
 
     expect(JSON.stringify(locator)).not.toContain('nth-child');
     expect(locateElement(document, locator)).toBe(input);
+  });
+
+  it('uses a unique placeholder and resolves it back to the selected input', () => {
+    document.body.innerHTML = '<input placeholder="输入域名或 URL">';
+    const input = document.querySelector('input')!;
+    const locator = elementLocator(input);
+
+    expect(locator).toEqual({
+      strategy: 'css',
+      value: '[placeholder="输入域名或 URL"]',
+    });
+    expect(locateElement(document, locator)).toBe(input);
+  });
+
+  it('anchors repeated placeholders to a unique stable parent', () => {
+    document.body.innerHTML = `
+      <section data-ui-name="primary-search">
+        <div><input placeholder="输入域名或 URL"></div>
+      </section>
+      <section data-ui-name="footer-search">
+        <div><input placeholder="输入域名或 URL"></div>
+      </section>
+    `;
+    const input = document.querySelector(
+      '[data-ui-name="primary-search"] input',
+    )!;
+    const locator = elementLocator(input);
+
+    expect(locator.strategy).toBe('css');
+    expect(locateElement(document, locator)).toBe(input);
+  });
+
+  it('rejects repeated placeholders without a unique stable parent', () => {
+    document.body.innerHTML = `
+      <section><input placeholder="输入域名或 URL"></section>
+      <section><input placeholder="输入域名或 URL"></section>
+    `;
+
+    expect(() => elementLocator(document.querySelector('input')!))
+      .toThrow('无法为所选元素生成稳定定位器');
+  });
+
+  it('escapes quotes and backslashes and still resolves the exact element', () => {
+    document.body.innerHTML = '';
+    const input = document.createElement('input');
+    input.setAttribute('placeholder', '域名 "A\\B"');
+    document.body.append(input);
+
+    const locator = elementLocator(input);
+
+    expect(locateElement(document, locator)).toBe(input);
+  });
+
+  it('rejects a stored CSS locator after it becomes ambiguous', () => {
+    document.body.innerHTML = `
+      <input name="target">
+      <input name="target">
+    `;
+
+    expect(locateElement(document, {
+      strategy: 'css',
+      value: '[name="target"]',
+    })).toBeNull();
   });
 
   it('stores profiles separately by mirror Origin', async () => {

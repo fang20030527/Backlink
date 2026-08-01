@@ -106,6 +106,36 @@ function searchableText(element: Element): string {
   ].filter(Boolean).join(' ').toLowerCase();
 }
 
+function searchableAncestorText(element: Element): string {
+  const values: Array<string | null> = [];
+  let ancestor = element.parentElement;
+  for (let depth = 0; ancestor && depth < 12; depth += 1) {
+    values.push(
+      ancestor.id,
+      ancestor.getAttribute('role'),
+      ancestor.getAttribute('data-testid'),
+      ancestor.getAttribute('data-test'),
+      ancestor.getAttribute('data-ui-name'),
+      ancestor.getAttribute('data-qa'),
+      ancestor.getAttribute('aria-label'),
+    );
+    ancestor = ancestor.parentElement;
+  }
+  return values.filter(Boolean).join(' ').toLowerCase();
+}
+
+function viewportScore(element: Element): number {
+  const rect = element.getBoundingClientRect();
+  return (
+    rect.width > 0
+    && rect.height > 0
+    && rect.bottom > 0
+    && rect.right > 0
+    && rect.top < window.innerHeight
+    && rect.left < window.innerWidth
+  ) ? 6 : 0;
+}
+
 function bestUnique<T extends Element>(
   candidates: T[],
   score: (element: T) => number,
@@ -130,9 +160,13 @@ export function findSearchInput(root: ParentNode): HTMLInputElement | null {
   ));
   return bestUnique(inputs, (input) => {
     const text = searchableText(input);
+    const ancestorText = searchableAncestorText(input);
     let score = 0;
     if (/(?:domain|target|website|网址|域名)/.test(text)) score += 8;
     if (/(?:url|search|查询|搜索)/.test(text)) score += 4;
+    if (/(?:backlink|反向链接)/.test(ancestorText)) score += 4;
+    if (/(?:primary|main|主要|标题)/.test(ancestorText)) score += 2;
+    score += viewportScore(input);
     if (input.type === 'search') score += 3;
     if (input.form) score += 2;
     return score;
@@ -143,7 +177,9 @@ export function findSubmitControl(
   root: ParentNode,
   searchInput?: HTMLInputElement | null,
 ): HTMLElement | null {
-  const scope = searchInput?.form ?? root;
+  const scope = searchInput?.form
+    ?? searchInput?.closest('form,[role="form"]')
+    ?? root;
   const controls = [
     ...scope.querySelectorAll<HTMLElement>(
       'button, input[type="submit"], [role="button"]',
@@ -185,23 +221,88 @@ function attributeSelector(name: string, value: string): string {
   return `[${name}="${escaped}"]`;
 }
 
-export function elementLocator(element: Element): ElementLocator {
-  for (const attribute of ['id', 'name', 'data-testid', 'data-test']) {
+const STABLE_LOCATOR_ATTRIBUTES = [
+  'id',
+  'name',
+  'data-testid',
+  'data-test',
+  'data-ui-name',
+  'data-qa',
+  'aria-label',
+] as const;
+
+function uniqueAttributeSelector(element: Element): string | null {
+  const document = element.ownerDocument;
+  for (const attribute of STABLE_LOCATOR_ATTRIBUTES) {
     const value = element.getAttribute(attribute);
-    if (value) return { strategy: 'css', value: attributeSelector(attribute, value) };
+    if (!value) continue;
+    const selector = attributeSelector(attribute, value);
+    const matches = [...document.querySelectorAll(selector)];
+    if (matches.length === 1 && matches[0] === element) return selector;
   }
-  const ariaLabel = element.getAttribute('aria-label');
-  if (ariaLabel) {
-    return {
-      strategy: 'css',
-      value: attributeSelector('aria-label', ariaLabel),
-    };
+  return null;
+}
+
+function uniqueAnchoredSelector(element: Element): string | null {
+  let ancestor = element.parentElement;
+  while (ancestor && ancestor !== element.ownerDocument.documentElement) {
+    const anchor = uniqueAttributeSelector(ancestor);
+    if (anchor) {
+      const segments: string[] = [];
+      let current: Element | null = element;
+      while (current && current !== ancestor) {
+        const parent: Element | null = current.parentElement;
+        if (!parent) break;
+        const tag = current.tagName.toLowerCase();
+        const sameTag = [...parent.children].filter(
+          (child) => child.tagName === current?.tagName,
+        );
+        segments.unshift(`${tag}:nth-of-type(${sameTag.indexOf(current) + 1})`);
+        current = parent;
+      }
+      if (current === ancestor) {
+        const selector = `${anchor} > ${segments.join(' > ')}`;
+        const matches = [...element.ownerDocument.querySelectorAll(selector)];
+        if (matches.length === 1 && matches[0] === element) return selector;
+      }
+    }
+    ancestor = ancestor.parentElement;
   }
+  return null;
+}
+
+export function elementLocator(element: Element): ElementLocator {
+  const direct = uniqueAttributeSelector(element);
+  if (direct) return { strategy: 'css', value: direct };
+
+  const placeholder = element.getAttribute('placeholder');
+  if (placeholder) {
+    const selector = attributeSelector('placeholder', placeholder);
+    const matches = [...element.ownerDocument.querySelectorAll(selector)];
+    if (matches.length === 1 && matches[0] === element) {
+      return { strategy: 'css', value: selector };
+    }
+  }
+
+  const anchored = uniqueAnchoredSelector(element);
+  if (anchored) return { strategy: 'css', value: anchored };
+
   const role = element.getAttribute('role')
     || (element instanceof HTMLButtonElement ? 'button' : '')
     || (element instanceof HTMLAnchorElement ? 'link' : '');
   const text = element.textContent?.trim() ?? '';
-  if (role && text) return { strategy: 'role_text', role, value: text };
+  if (role && text) {
+    const selector = role === 'button'
+      ? '[role="button"],button'
+      : role === 'link'
+        ? '[role="link"],a'
+        : `[role="${role.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"]`;
+    const matches = [...element.ownerDocument.querySelectorAll(selector)]
+      .filter((candidate) => candidate.textContent?.trim() === text);
+    if (matches.length === 1 && matches[0] === element) {
+      return { strategy: 'role_text', role, value: text };
+    }
+  }
   throw new Error('无法为所选元素生成稳定定位器');
 }
 
@@ -211,7 +312,8 @@ export function locateElement(
 ): Element | null {
   if (locator.strategy === 'css') {
     try {
-      return root.querySelector(locator.value);
+      const matches = root.querySelectorAll(locator.value);
+      return matches.length === 1 ? matches[0] ?? null : null;
     } catch {
       return null;
     }

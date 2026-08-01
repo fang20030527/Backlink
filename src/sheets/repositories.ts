@@ -17,6 +17,7 @@ import type {
   DiscoveredDomainStore,
   PublishedLogStore,
   QueueStore,
+  QueueTransitionPatch,
 } from '../storage/contracts';
 import {
   decodeDiscoveredDomain,
@@ -32,7 +33,7 @@ import {
 import type { SheetsApi } from './schema';
 
 const QUEUE_SHEET = 'backlink_queue';
-const QUEUE_WIDTH = 16;
+const QUEUE_WIDTH = 18;
 const DEFAULT_LEASE_MS = 5 * 60 * 1_000;
 
 function isLeaseExpired(row: BacklinkQueueRow, now: Date): boolean {
@@ -70,7 +71,7 @@ export class QueueRepository implements QueueStore {
       if (!existingIds.has(row.id)) {
         await this.api.appendValues(
           this.spreadsheetId,
-          `${QUEUE_SHEET}!A:P`,
+          `${QUEUE_SHEET}!A:R`,
           [encodeQueueRow(row)],
         );
         existingIds.add(row.id);
@@ -82,9 +83,16 @@ export class QueueRepository implements QueueStore {
     return (await this.readIndexed()).map(({ value }) => value);
   }
 
-  async claimNext(instanceId: string, now: Date): Promise<BacklinkQueueRow | null> {
+  async claimNext(
+    instanceId: string,
+    now: Date,
+    projectId?: string,
+  ): Promise<BacklinkQueueRow | null> {
     const candidate = (await this.readIndexed())
-      .find((item) => isClaimable(item.value, now));
+      .find((item) => (
+        (!projectId || item.value.projectId === projectId)
+        && isClaimable(item.value, now)
+      ));
     if (!candidate) return null;
 
     const claimed: BacklinkQueueRow = {
@@ -112,7 +120,7 @@ export class QueueRepository implements QueueStore {
     id: string,
     from: QueueStatus,
     to: QueueStatus,
-    patch: Partial<Pick<BacklinkQueueRow, 'skipReason' | 'claimedBy' | 'leaseUntil'>>,
+    patch: QueueTransitionPatch,
     now = new Date(),
   ): Promise<BacklinkQueueRow> {
     assertTransition(from, to);
@@ -120,9 +128,13 @@ export class QueueRepository implements QueueStore {
     if (!indexed || indexed.value.status !== from) {
       throw new Error(`Queue row ${id} is not in expected state ${from}`);
     }
+    const { expectedClaimedBy, ...storedPatch } = patch;
+    if (expectedClaimedBy && indexed.value.claimedBy !== expectedClaimedBy) {
+      throw new Error(`Queue row ${id} is owned by another worker`);
+    }
     const next: BacklinkQueueRow = {
       ...indexed.value,
-      ...patch,
+      ...storedPatch,
       status: to,
       updatedAt: now.toISOString(),
     };
@@ -133,14 +145,13 @@ export class QueueRepository implements QueueStore {
   private async readIndexed(): Promise<IndexedQueueRow[]> {
     const rows = await this.api.readValues(
       this.spreadsheetId,
-      `${QUEUE_SHEET}!A2:P`,
+      `${QUEUE_SHEET}!A2:R`,
     );
-    return rows
-      .filter((cells) => cells.length > 0 && cells[0])
-      .map((cells, index) => ({
-        rowNumber: index + 2,
-        value: decodeQueueRow(cells),
-      }));
+    return rows.flatMap((cells, index) => (
+      cells.length > 0 && cells[0]
+        ? [{ rowNumber: index + 2, value: decodeQueueRow(cells) }]
+        : []
+    ));
   }
 
   private async writeRow(
@@ -149,7 +160,7 @@ export class QueueRepository implements QueueStore {
   ): Promise<void> {
     await this.api.writeValues(
       this.spreadsheetId,
-      `${QUEUE_SHEET}!A${rowNumber}:P${rowNumber}`,
+      `${QUEUE_SHEET}!A${rowNumber}:R${rowNumber}`,
       [encodeQueueRow(row).slice(0, QUEUE_WIDTH)],
     );
   }
@@ -375,12 +386,14 @@ export class DiscoveredDomainRepository implements DiscoveredDomainStore {
       this.spreadsheetId,
       'discovered_domains!A2:K',
     );
-    return rows
-      .filter((cells) => cells.length > 0 && cells[0])
-      .map((cells, index) => ({
-        rowNumber: index + 2,
-        value: decodeDiscoveredDomain(cells),
-      }));
+    return rows.flatMap((cells, index) => (
+      cells.length > 0 && cells[0]
+        ? [{
+          rowNumber: index + 2,
+          value: decodeDiscoveredDomain(cells),
+        }]
+        : []
+    ));
   }
 
   private async writeRow(

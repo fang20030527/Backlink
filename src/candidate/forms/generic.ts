@@ -54,7 +54,11 @@ export const genericCommentAdapter: CommentFormAdapter = {
     if (!author || !email || !comment || !submit) return null;
     return {
       adapter: 'generic',
-      confidence: 0.96,
+      // Generic field heuristics are manual-only and intentionally remain
+      // below the automatic-publish confidence threshold.
+      confidence: 0.8,
+      actionUrl: form.action,
+      method: form.method.toLowerCase() === 'post' ? 'post' : 'get',
       selectors: { author, email, website, comment, submit },
     };
   },

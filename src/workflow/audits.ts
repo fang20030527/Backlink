@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { CommentFormMap } from '../candidate/contracts';
 import type { StorageAreaLike } from '../platform/settings';
+import type { SubmissionSignals } from '../publish/verify';
 
 const AUDITS_KEY = 'auditRecords';
 
@@ -15,12 +16,16 @@ export interface AuditRecord {
   comment: string;
   checks: string[];
   form: CommentFormMap;
+  submissionBaseline?: SubmissionSignals | undefined;
+  filledAt?: string | undefined;
   createdAt: string;
 }
 
 const formSchema: z.ZodType<CommentFormMap> = z.object({
   adapter: z.enum(['wordpress', 'generic']),
   confidence: z.number().min(0).max(1),
+  actionUrl: z.string().min(1).optional(),
+  method: z.enum(['get', 'post']).optional(),
   selectors: z.object({
     author: z.string().min(1),
     email: z.string().min(1),
@@ -28,6 +33,16 @@ const formSchema: z.ZodType<CommentFormMap> = z.object({
     comment: z.string().min(1),
     submit: z.string().min(1),
   }),
+});
+
+const submissionSignalsSchema: z.ZodType<SubmissionSignals> = z.object({
+  url: z.string().url(),
+  successText: z.string(),
+  errorText: z.string(),
+  comments: z.array(z.string()),
+  submittedCommentFound: z.boolean().optional(),
+  submittedLinkFound: z.boolean().optional(),
+  timedOut: z.boolean().optional(),
 });
 
 const auditRecordSchema: z.ZodType<AuditRecord> = z.object({
@@ -41,6 +56,8 @@ const auditRecordSchema: z.ZodType<AuditRecord> = z.object({
   comment: z.string().min(1),
   checks: z.array(z.string()),
   form: formSchema,
+  submissionBaseline: submissionSignalsSchema.optional(),
+  filledAt: z.string().datetime().optional(),
   createdAt: z.string().datetime(),
 });
 
