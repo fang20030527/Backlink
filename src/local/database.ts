@@ -203,13 +203,36 @@ export class LocalDatabase {
   }
 
   async summary(): Promise<LocalDataSummary> {
-    const snapshot = await this.snapshot();
+    const database = await this.open();
+    const transaction = database.transaction(
+      Object.values(LOCAL_STORE_NAMES),
+      'readonly',
+    );
+    const done = transactionComplete(transaction);
+    const [
+      queue,
+      published,
+      domains,
+      collectionTasks,
+      library,
+    ] = await Promise.all([
+      requestResult(transaction.objectStore(LOCAL_STORE_NAMES.queue).count()),
+      requestResult(
+        transaction.objectStore(LOCAL_STORE_NAMES.published).count(),
+      ),
+      requestResult(transaction.objectStore(LOCAL_STORE_NAMES.domains).count()),
+      requestResult(
+        transaction.objectStore(LOCAL_STORE_NAMES.collectionTasks).count(),
+      ),
+      requestResult(transaction.objectStore(LOCAL_STORE_NAMES.library).count()),
+    ]);
+    await done;
     return {
-      queue: snapshot.queue.length,
-      published: snapshot.published.length,
-      domains: snapshot.domains.length,
-      collectionTasks: snapshot.collectionTasks.length,
-      library: snapshot.library.length,
+      queue,
+      published,
+      domains,
+      collectionTasks,
+      library,
     };
   }
 }
