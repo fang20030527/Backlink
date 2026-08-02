@@ -452,6 +452,20 @@ describe('published logs', () => {
       'pending_moderation',
       '',
     ]]);
+
+
+    await repository.append({
+      id: 'log-1',
+      queueId: 'queue-1',
+      projectId: 'project-1',
+      url: 'https://blog.example/article/',
+      mode: 'manual',
+      comment: 'A relevant comment.',
+      submittedAt: '2026-07-29T02:00:00.000Z',
+      result: 'pending_moderation',
+      resultUrl: '',
+    });
+    expect(api.tables.get('published_log')).toHaveLength(1);
   });
 });
 

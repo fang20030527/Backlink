@@ -1,8 +1,27 @@
-import { useEffect, useRef, useState } from 'react';
-import type { PublishingPageResult } from '../../platform/publishing-controller';
+import { useEffect, useState } from 'react';
+import { validateReviewedComment } from '../../ai/quality';
+import type {
+  PublishingWorkbenchSnapshot,
+} from '../../platform/publishing-workbench-controller';
 import type { UiApi, UiOverviewSnapshot } from '../api';
-import { StatusCard } from '../components/StatusCard';
+import { PublishingCommentCard } from '../components/PublishingCommentCard';
+import { PublishingProjectPicker } from '../components/PublishingProjectPicker';
+import { PublishingSourceCard } from '../components/PublishingSourceCard';
 import { AuditPage } from './AuditPage';
+
+function messageFor(reason: unknown): string {
+  const message = reason instanceof Error ? reason.message : String(reason);
+  const known: Record<string, string> = {
+    project_incomplete: '项目资料不完整，请先补齐五项。',
+    ai_not_configured: '请先在设置中配置 AI。',
+    candidate_permission_missing: '请授权当前目标站点后重试。',
+    target_document_changed: '页面内容或表单已变化，请重新提取。',
+    profile_changed: '项目资料已变化，请重新选择并生成。',
+    rollback_failed: '填表失败且未完全回滚，请人工检查页面。',
+    fill_failed: '填表失败，已回滚全部字段。',
+  };
+  return known[message] ?? (message || '操作失败');
+}
 
 export function PublishingPage({
   api,
@@ -13,160 +32,285 @@ export function PublishingPage({
   snapshot: UiOverviewSnapshot;
   onChanged(): Promise<void>;
 }) {
-  const [tab, setTab] = useState<'queue' | 'audit'>('queue');
-  const [error, setError] = useState('');
-  const [page, setPage] = useState(0);
-  const [queue, setQueue] = useState<PublishingPageResult | null>(null);
-  const [queueError, setQueueError] = useState('');
-  const [queueLoading, setQueueLoading] = useState(true);
-  const [retryVersion, setRetryVersion] = useState(0);
-  const requestGeneration = useRef(0);
-  const pageCount = Math.max(1, Math.ceil((queue?.total ?? 0) / 100));
+  const [workbench, setWorkbench] =
+    useState<PublishingWorkbenchSnapshot | null>(null);
+  const [mode, setMode] = useState<'queue' | 'current_tab'>('queue');
+  const [articleText, setArticleText] = useState('');
+  const [projectId, setProjectId] = useState(snapshot.activeProjectId);
+  const [reviewedComment, setReviewedComment] = useState('');
+  const [embedBodyLink, setEmbedBodyLink] = useState(false);
+  const [busy, setBusy] = useState('');
+  const [feedback, setFeedback] = useState('');
 
   useEffect(() => {
-    if (tab !== 'queue') return;
-    const generation = requestGeneration.current + 1;
-    requestGeneration.current = generation;
-    setQueueLoading(true);
-    setQueueError('');
-    void api.getPublishingPage({ page, pageSize: 100 }).then((value) => {
-      if (requestGeneration.current === generation) setQueue(value);
+    let active = true;
+    void api.getPublishingWorkbench().then((value) => {
+      if (active) setWorkbench(value);
     }).catch((reason: unknown) => {
-      if (requestGeneration.current !== generation) return;
-      setQueueError(
-        reason instanceof Error ? reason.message : '无法读取发布队列',
-      );
-    }).finally(() => {
-      if (requestGeneration.current === generation) setQueueLoading(false);
+      if (active) setFeedback(messageFor(reason));
     });
     return () => {
-      if (requestGeneration.current === generation) {
-        requestGeneration.current += 1;
-      }
+      active = false;
     };
-  }, [api, page, retryVersion, tab]);
+  }, [api]);
 
-  async function toggle(): Promise<void> {
+  useEffect(() => {
+    const session = workbench?.active;
+    if (!session) return;
+    setMode(session.sourceMode);
+    setArticleText(session.editedArticleText);
+    setProjectId(session.projectId);
+    setReviewedComment(session.reviewedComment);
+    setEmbedBodyLink(session.embedBodyLink);
+  }, [workbench?.active?.id, workbench?.active?.updatedAt]);
+
+  async function run(
+    name: string,
+    action: () => Promise<PublishingWorkbenchSnapshot>,
+    success = '',
+  ): Promise<void> {
     try {
-      setError('');
-      if (snapshot.publishing.running) {
-        await api.pausePublishing();
-      } else {
-        await api.startPublishing();
-      }
-      await onChanged();
+      setBusy(name);
+      setFeedback('');
+      const next = await action();
+      setWorkbench(next);
+      if (success) setFeedback(success);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : '操作失败');
+      setFeedback(messageFor(reason));
+    } finally {
+      setBusy('');
     }
   }
+
+  async function generate(): Promise<PublishingWorkbenchSnapshot> {
+    const session = workbench?.active;
+    if (!session) throw new Error('请先提取页面');
+    await api.savePublishingDraft({
+      sessionId: session.id,
+      articleText,
+      projectId,
+      embedBodyLink,
+    });
+    return api.generatePublishingComment(session.id);
+  }
+
+  const session = workbench?.active ?? null;
+  const draftDirty = Boolean(session && (
+    articleText !== session.editedArticleText
+    || projectId !== session.projectId
+    || embedBodyLink !== session.embedBodyLink
+  ));
+  const selectedProjectComplete = snapshot.projects.some((project) => (
+    project.id === projectId && project.valid && !project.needsAnchor
+  ));
+  const reviewedQuality = session
+    ? validateReviewedComment(reviewedComment, session.analysis)
+    : null;
+  const canGenerate = Boolean(
+    session
+    && articleText.trim()
+    && selectedProjectComplete
+    && !busy,
+  );
+  const canFill = Boolean(
+    session?.generated
+    && session.status === 'review'
+    && reviewedQuality?.ok
+    && !draftDirty
+    && !busy,
+  );
 
   return (
     <section className="page page--publishing" aria-labelledby="publishing-title">
       <header className="masthead">
         <div>
-          <span className="eyebrow">Comment publishing</span>
-          <h1 id="publishing-title">发布</h1>
+          <span className="eyebrow">Semi-automatic publishing</span>
+          <h1 id="publishing-title">评论发布工作台</h1>
         </div>
-        <span className={`run-state ${snapshot.publishing.running ? 'is-live' : ''}`}>
-          <i />{snapshot.publishing.running ? '运行中' : '已暂停'}
-        </span>
+        {session?.sourceMode === 'queue' && (
+          <span className="counter">
+            {workbench?.queuePosition ?? 0} / {workbench?.queueTotal ?? 0}
+          </span>
+        )}
       </header>
-      <div className="subnav" role="tablist" aria-label="发布视图">
+
+      <div className="publishing-mode" role="group" aria-label="发布来源">
         <button
-          role="tab"
-          aria-selected={tab === 'queue'}
-          onClick={() => setTab('queue')}
-        >队列</button>
+          type="button"
+          aria-pressed={mode === 'queue'}
+          onClick={() => setMode('queue')}
+        >
+          采集队列
+        </button>
         <button
-          role="tab"
-          aria-selected={tab === 'audit'}
-          onClick={() => setTab('audit')}
-        >待审核 {snapshot.publishing.auditCount}</button>
+          type="button"
+          aria-pressed={mode === 'current_tab'}
+          onClick={() => setMode('current_tab')}
+        >
+          当前标签页
+        </button>
       </div>
 
-      {tab === 'audit' ? (
-        <AuditPage api={api} onChanged={onChanged} />
-      ) : (
-        <>
-          <div className="metric-grid metric-grid--four">
-            <StatusCard value={snapshot.publishing.metrics.pending} label="待处理" tone="ink" />
-            <StatusCard value={snapshot.publishing.metrics.published} label="外链成功" tone="success" />
-            <StatusCard value={snapshot.publishing.metrics.pendingModeration} label="待审核" tone="warning" />
-            <StatusCard value={snapshot.publishing.metrics.unknown} label="结果未知" tone="warning" />
-            <StatusCard value={snapshot.publishing.metrics.linkRemoved} label="链接被移除" tone="warning" />
-            <StatusCard value={snapshot.publishing.metrics.failed} label="明确失败" tone="warning" />
-          </div>
-          <article className="current-task">
-            <span className="eyebrow">Current publishing task</span>
-            {snapshot.publishing.currentTask ? (
-              <>
-                <h2>{snapshot.publishing.currentTask.phase}</h2>
-                <p>{snapshot.publishing.currentTask.url}</p>
-              </>
-            ) : (
-              <p className="empty-copy">发布队列当前空闲。</p>
+      <p className="section-note">
+        插件只提取、生成并填入字段，绝不点击提交按钮。验证码与最终提交由你处理。
+      </p>
+
+      {(!session || session.sourceMode !== mode) && (
+        <button
+          className="button button--primary publishing-extract"
+          type="button"
+          disabled={Boolean(busy)}
+          onClick={() => void run(
+            'extract',
+            mode === 'queue'
+              ? () => api.prepareNextPublishingQueue()
+              : () => api.extractCurrentPublishingTab(),
+          )}
+        >
+          {mode === 'queue' ? '提取队列下一条' : '提取当前标签页'}
+        </button>
+      )}
+
+      {!workbench && !feedback && (
+        <p className="empty-copy">正在读取发布工作台…</p>
+      )}
+      {workbench && !session && (
+        <p className="empty-copy">
+          {mode === 'queue'
+            ? '队列中没有待处理页面。'
+            : '点击上方按钮提取当前标签页。'}
+        </p>
+      )}
+
+      {session && session.sourceMode === mode && (
+        <div className="publishing-workbench">
+          <PublishingSourceCard
+            session={session}
+            articleText={articleText}
+            onArticleTextChange={(value) => {
+              setArticleText(value);
+            }}
+          />
+          <PublishingProjectPicker
+            projects={snapshot.projects}
+            selectedId={projectId}
+            onSelect={(value) => {
+              setProjectId(value);
+            }}
+          />
+          <PublishingCommentCard
+            session={session}
+            reviewedComment={reviewedComment}
+            onReviewedCommentChange={setReviewedComment}
+            embedBodyLink={embedBodyLink}
+            onEmbedBodyLinkChange={(value) => {
+              setEmbedBodyLink(value);
+            }}
+          />
+          <div className="publishing-actions">
+            {session.sourceMode === 'current_tab' && (
+              <button
+                className="button button--ghost"
+                type="button"
+                disabled={Boolean(busy)}
+                onClick={() => void run(
+                  'extract',
+                  () => api.extractCurrentPublishingTab(),
+                  '已重新提取当前标签页',
+                )}
+              >
+                重新提取
+              </button>
             )}
-          </article>
-          <div className="action-row">
+            {session.sourceMode === 'queue' && (
+              <button
+                className="button button--ghost"
+                type="button"
+                disabled={Boolean(busy)}
+                onClick={() => void run(
+                  'skip',
+                  () => api.skipPublishingSession(session.id),
+                  '已跳过当前页面',
+                )}
+              >
+                跳过
+              </button>
+            )}
+            {session.sourceMode === 'queue' && session.status === 'filled' && (
+              <button
+                className="button button--ghost"
+                type="button"
+                disabled={Boolean(busy)}
+                onClick={() => void run(
+                  'next',
+                  () => api.prepareNextPublishingQueue(),
+                  '已进入下一条',
+                )}
+              >
+                下一条
+              </button>
+            )}
             <button
               className="button button--ghost"
               type="button"
-              onClick={() => void toggle()}
+              disabled={!canGenerate}
+              onClick={() => void run(
+                'generate',
+                generate,
+                '评论已生成，请人工审核',
+              )}
             >
-              {snapshot.publishing.running ? '暂停发布' : '开始发布'}
+              {session.generated ? '重新生成' : '生成评论'}
             </button>
             <button
               className="button button--primary"
               type="button"
-              disabled={!snapshot.publishing.currentTask}
-              onClick={() => snapshot.publishing.currentTask
-                && void api.openTask(snapshot.publishing.currentTask.id)}
+              disabled={!canFill}
+              onClick={() => void run(
+                'fill',
+                () => api.fillPublishingSession({
+                  sessionId: session.id,
+                  reviewedComment,
+                }),
+                '已填入，尚未提交',
+              )}
             >
-              打开当前页 ↗
+              一键填入
             </button>
           </div>
-          {error && <p className="action-feedback action-feedback--error" role="alert">{error}</p>}
-          {queueError && (
-            <div className="page-local-error" role="alert">
-              <span>{queueError}</span>
-              <button
-                type="button"
-                onClick={() => setRetryVersion((value) => value + 1)}
-              >
-                重试
-              </button>
-            </div>
+          {draftDirty && session.generated && (
+            <p className="action-feedback action-feedback--error" role="status">
+              页面正文、项目或链接方式已变化，请重新生成评论。
+            </p>
           )}
-          {queueLoading && !queue && (
-            <p className="empty-copy">正在读取发布队列…</p>
+          {session.status === 'filled' && (
+            <p className="action-feedback action-feedback--success" role="status">
+              已填入，尚未提交。请在目标页面人工检查。
+            </p>
           )}
-          <div className="queue-list">
-            {(queue?.rows ?? []).map((row) => (
-              <article key={row.id}>
-                <strong>{row.sourceDomain}</strong>
-                <span>{row.status}</span>
-                <small>{row.url}</small>
-              </article>
-            ))}
-          </div>
-          <nav className="pager" aria-label="发布队列分页">
-            <button
-              type="button"
-              disabled={queueLoading || page === 0}
-              onClick={() => setPage((value) => Math.max(0, value - 1))}
-            >
-              上一页
-            </button>
-            <span>第 {page + 1} / {pageCount} 页</span>
-            <button
-              type="button"
-              disabled={queueLoading || page + 1 >= pageCount}
-              onClick={() => setPage((value) => value + 1)}
-            >
-              下一页
-            </button>
-          </nav>
-        </>
+        </div>
+      )}
+
+      {feedback && (
+        <p
+          className={`action-feedback ${
+            feedback.includes('已') ? 'action-feedback--success' : 'action-feedback--error'
+          }`}
+          role="status"
+        >
+          {feedback}
+        </p>
+      )}
+      {snapshot.publishing.auditCount > 0 && (
+        <details className="publishing-legacy-reviews">
+          <summary>
+            历史待审核记录 {snapshot.publishing.auditCount} 条
+          </summary>
+          <p className="section-note">
+            旧版本已生成的记录不会丢失；处理完后请继续使用上方工作台。
+          </p>
+          <AuditPage api={api} onChanged={onChanged} />
+        </details>
       )}
     </section>
   );

@@ -1,6 +1,42 @@
 import { useEffect, useRef, useState } from 'react';
 import type { AuditItem, UiApi } from '../api';
 
+const RECOVERY_TEXT: Record<string, string> = {
+  target_tab_missing: '原标签页已关闭，请重新生成审核记录。',
+  target_document_changed: '目标页面已重载或内容已变化，请重新生成审核记录。',
+  candidate_permission_missing: '候选站点权限缺失，请再次点击并授予该站点权限。',
+  profile_changed: '项目资料已变化，请重新生成审核记录。',
+  storage_context_unavailable: '原存储暂时不可用，请恢复原本地或 Google 数据源。',
+  fill_failed: '表单填写失败，已回滚全部字段。请检查页面后重试。',
+  rollback_failed: '填写失败且回滚未完全成功，页面可能残留部分值，请人工清理。',
+  form_changed: '评论表单已变化，未修改任何字段；请重新生成审核记录。',
+  target_document_unavailable: '原页面暂时不可用，请恢复该标签页或重新生成。',
+  fill_receipt_persistence_failed: '字段已填入，但安全回执保存失败；请在页面人工检查，扩展不会提交。',
+  fill_receipt_invalid: '填表回执与审核上下文不一致，请重新生成后再操作。',
+  audit_requires_regeneration: '旧审核记录需要重新生成后才能安全填入。',
+  project_incomplete: '项目资料不完整，请先补齐标题、URL、描述、锚文本和邮箱。',
+  body_link_fallback_unsupported: '当前表单不支持正文锚链接，请重新分析或跳过。',
+  queue_record_missing: '原发布队列记录不存在，审核记录已保留，请检查原存储。',
+  fill_receipt_missing: '尚未完成安全填入，不能观察提交结果。',
+  comment_invalid: '评论未通过最终校验，请按页面语言和内容重新编辑。',
+};
+
+function friendlyError(reason: unknown): string {
+  const message = reason instanceof Error ? reason.message : String(reason);
+  const exact = RECOVERY_TEXT[message];
+  if (exact) return exact;
+  if (message.startsWith('comment_invalid:')) {
+    return `评论未通过最终校验：${message.slice('comment_invalid:'.length)}`;
+  }
+  if (message.startsWith('candidate_not_publishable:')) {
+    return `目标页面当前不再符合条件：${message.slice('candidate_not_publishable:'.length)}`;
+  }
+  if (message.startsWith('queue_record_state_changed:')) {
+    return '原队列状态已变化，审核记录已保留，请刷新并检查原存储。';
+  }
+  return message || '操作失败';
+}
+
 export function AuditPage({
   api,
   onChanged,
@@ -15,7 +51,7 @@ export function AuditPage({
   const [detailError, setDetailError] = useState('');
   const [retryVersion, setRetryVersion] = useState(0);
   const requestGeneration = useRef(0);
-  const [comment, setComment] = useState(item?.comment ?? '');
+  const [commentBody, setCommentBody] = useState('');
   const [feedback, setFeedback] = useState('');
 
   useEffect(() => {
@@ -29,9 +65,7 @@ export function AuditPage({
       setTotal(result.total);
     }).catch((reason: unknown) => {
       if (requestGeneration.current !== generation) return;
-      setDetailError(
-        reason instanceof Error ? reason.message : '无法读取审核队列',
-      );
+      setDetailError(friendlyError(reason));
     }).finally(() => {
       if (requestGeneration.current === generation) setLoading(false);
     });
@@ -43,11 +77,14 @@ export function AuditPage({
   }, [api, page, retryVersion]);
 
   useEffect(() => {
-    setComment(item?.comment ?? '');
+    setCommentBody(item?.commentBody ?? '');
     setFeedback('');
-  }, [item?.id, item?.comment]);
+  }, [item?.id, item?.commentBody]);
 
-  async function run(action: () => Promise<void>, success: string): Promise<void> {
+  async function run(
+    action: () => Promise<void>,
+    success: string,
+  ): Promise<void> {
     try {
       setFeedback('');
       await action();
@@ -55,14 +92,11 @@ export function AuditPage({
       await onChanged();
       setRetryVersion((value) => value + 1);
     } catch (reason) {
-      setFeedback(reason instanceof Error ? reason.message : '操作失败');
+      setFeedback(friendlyError(reason));
     }
   }
 
-  if (loading && !item) {
-    return <p className="empty-copy">正在读取审核队列…</p>;
-  }
-
+  if (loading && !item) return <p className="empty-copy">正在读取审核队列…</p>;
   if (!item && !detailError) {
     return (
       <section className="page empty-state">
@@ -76,10 +110,7 @@ export function AuditPage({
     return (
       <div className="page-local-error" role="alert">
         <span>{detailError}</span>
-        <button
-          type="button"
-          onClick={() => setRetryVersion((value) => value + 1)}
-        >
+        <button type="button" onClick={() => setRetryVersion((value) => value + 1)}>
           重试
         </button>
       </div>
@@ -98,53 +129,88 @@ export function AuditPage({
 
       <article className="audit-card">
         <div className="audit-meta">
-          <span>{item.domain}</span><span>{item.language}</span><span>{item.adapter}</span>
+          <span>{item.domain}</span>
+          <span>{item.language}</span>
+          <span>{item.adapter}</span>
         </div>
-        <h2>{item.title}</h2>
-        <label htmlFor="audit-comment">评论内容</label>
+        <h2>{item.articleTitle}</h2>
+        <a href={item.finalUrl} target="_blank" rel="noreferrer">
+          {item.finalUrl}
+        </a>
+        {item.excerpt && <p className="audit-excerpt">{item.excerpt}</p>}
+
+        {item.profile && (
+          <dl className="audit-profile">
+            <div><dt>标题</dt><dd>{item.profile.title}</dd></div>
+            <div><dt>URL</dt><dd>{item.profile.url}</dd></div>
+            <div><dt>描述</dt><dd>{item.profile.description}</dd></div>
+            <div><dt>锚文本</dt><dd>{item.profile.anchorText}</dd></div>
+            <div><dt>邮箱</dt><dd>{item.profile.email}</dd></div>
+          </dl>
+        )}
+
+        <p className="link-placement-preview">
+          链接方式：{item.linkPlacement === 'website_field'
+            ? '网站字段（评论正文无链接）'
+            : item.linkPlacement === 'body_link_fallback'
+              ? '正文锚链接（填入时合成）'
+              : '需要重新生成'}
+        </p>
+        <label htmlFor="audit-comment">评论正文（必须保持无链接）</label>
         <textarea
           id="audit-comment"
-          value={comment}
-          onChange={(event) => setComment(event.target.value)}
+          value={commentBody}
+          onChange={(event) => setCommentBody(event.target.value)}
         />
         <div className="quality-row">
-          {item.checks.map((check) => <span key={check}>✓ {check}</span>)}
+          {item.qualityCodes.map((code) => <span key={code}>✓ {code}</span>)}
         </div>
+        {item.requiresRegeneration && (
+          <p className="action-feedback action-feedback--error" role="alert">
+            {item.recoveryMessage}
+          </p>
+        )}
         {item.filledAt && (
           <p className="action-feedback" role="status">
-            表单已填入。请在目标页面人工检查并明确提交，然后点击“验证提交结果”。
+            表单已填入。请在目标页面人工检查并由你本人提交；扩展不会点击提交按钮。
           </p>
         )}
       </article>
 
       <div className="review-actions">
-        <button className="button button--ghost" onClick={() => void run(
+        <button className="button button--ghost" type="button" onClick={() => void run(
           () => api.skipAudit(item.id),
           '已跳过',
         )}>
           跳过
         </button>
-        <button className="button button--ghost" onClick={() => void run(
+        <button className="button button--ghost" type="button" onClick={() => void run(
           () => api.regenerateAudit(item.id),
           '已重新生成',
         )}>
           重新生成
         </button>
-        <button className="button button--ghost" onClick={() => void api.openTask(item.id)}>
+        <button className="button button--ghost" type="button" onClick={() => void api.openTask(item.id)}>
           打开页面
-        </button>
-        <button className="button button--primary" onClick={() => void run(
-          () => api.fillAudit(item.id, comment),
-          '',
-        )}>
-          填入页面
         </button>
         <button
           className="button button--primary"
+          type="button"
+          disabled={item.requiresRegeneration}
+          onClick={() => void run(
+            () => api.fillAudit(item.id, commentBody),
+            '已安全填入，扩展未提交',
+          )}
+        >
+          一键填入
+        </button>
+        <button
+          className="button button--primary"
+          type="button"
           disabled={!item.filledAt}
           onClick={() => void run(
             () => api.verifyAudit(item.id),
-            '提交结果已记录',
+            '人工提交后的观察结果已记录',
           )}
         >
           验证提交结果
@@ -154,10 +220,7 @@ export function AuditPage({
       {detailError && (
         <div className="page-local-error" role="alert">
           <span>{detailError}</span>
-          <button
-            type="button"
-            onClick={() => setRetryVersion((value) => value + 1)}
-          >
+          <button type="button" onClick={() => setRetryVersion((value) => value + 1)}>
             重试
           </button>
         </div>

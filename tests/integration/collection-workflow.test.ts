@@ -61,9 +61,12 @@ const eligibleAnalysis: CandidateAnalysis = {
   title: 'Guide',
   text: 'Useful guide.',
   language: 'en',
+  languageConfidence: 1,
   existingComments: ['Recent comment'],
   discoveredDomains: [],
   latestCommentAt: '2026-01-20T00:00:00.000Z',
+  warnings: [],
+  formCount: 1,
   linkPlacement: 'website_field',
   form: {
     adapter: 'wordpress',
@@ -75,8 +78,14 @@ const eligibleAnalysis: CandidateAnalysis = {
       email: '#email',
       website: '#url',
       comment: '#comment',
-      submit: '#submit',
     },
+  },
+  pageIdentity: {
+    finalUrl: 'https://blog.example/guide/',
+    origin: 'https://blog.example',
+    pageInstanceToken: 'document-token',
+    articleFingerprint: 'article-fingerprint',
+    formFingerprint: 'form-fingerprint',
   },
 };
 
@@ -89,11 +98,21 @@ function ineligibleAnalysis(
     title: '',
     text: '',
     language: 'und',
+    languageConfidence: 0,
     existingComments: [],
     discoveredDomains: [],
     latestCommentAt: '',
+    warnings: [],
+    formCount: 0,
     linkPlacement: '',
     form: null,
+    pageIdentity: {
+      finalUrl: 'https://blog.example/skipped/',
+      origin: 'https://blog.example',
+      pageInstanceToken: 'document-token',
+      articleFingerprint: '',
+      formFingerprint: '',
+    },
   };
 }
 
@@ -103,6 +122,7 @@ async function harness(input?: {
   ) => CandidateAnalysis | Promise<CandidateAnalysis>;
   candidateError?: Error;
   captureForDomain?: (domain: string, page: number) => unknown;
+  legacyAllowBodyLinkFallback?: boolean;
   nextResults?: Array<'clicked' | 'done'>;
   queryError?: Error;
 }) {
@@ -110,27 +130,19 @@ async function harness(input?: {
   const settings = new SettingsStore(area);
   await settings.saveProject({
     id: 'project-1',
-    name: 'Project',
-    siteUrl: 'https://brand.example/',
-    siteDescription: 'Brand',
-    keywords: ['guide'],
-    language: 'en',
-    authorName: 'Alex',
-    authorEmail: 'alex@example.com',
-    commentStyle: 'Helpful',
-    aiProvider: 'gemini',
-    model: 'test',
-    apiBaseUrl: 'https://example.com/v1',
-    publishMode: 'manual',
-    allowlistedDomains: [],
-    discoveryProvider: 'semrush',
-    perDomainDelayMs: 0,
-    globalDelayMs: 0,
-    collectionMaxRows: 100,
-    collectionMaxPages: 10,
-    allowBodyLinkFallback: true,
-    extraSpamDomainTokens: [],
+    title: 'Project',
+    url: 'https://brand.example/',
+    description: 'Brand',
+    anchorText: 'brand guide',
+    email: 'alex@example.com',
   });
+  if (input?.legacyAllowBodyLinkFallback !== undefined) {
+    const projects = area.values.projects as Array<Record<string, unknown>>;
+    area.values.projects = projects.map((project) => ({
+      ...project,
+      allowBodyLinkFallback: input.legacyAllowBodyLinkFallback,
+    }));
+  }
   await settings.saveAppSettings({
     activeProjectId: 'project-1',
     storageMode: 'local',
@@ -219,6 +231,7 @@ async function harness(input?: {
   const createService = () => new CollectionService({
     stores: {
       forSettings: vi.fn().mockResolvedValue({ key: 'local', stores }),
+      forRef: vi.fn().mockResolvedValue({ key: 'local', stores }),
     },
     settings,
     mirror,
@@ -264,6 +277,26 @@ async function drainCollection(
 }
 
 describe('resumable collection workflow', () => {
+  it('preserves a legacy project body-link collection policy', async () => {
+    const { service, candidate } = await harness({
+      legacyAllowBodyLinkFallback: false,
+    });
+    const task = await service.create({
+      projectId: 'project-1',
+      targetDomains: ['target.example'],
+      maxRows: 100,
+      maxPages: 1,
+    });
+
+    await service.start(task.id, 42);
+    await drainCollection(service, task.id);
+
+    expect(candidate.probe).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ allowBodyLinkFallback: false }),
+    );
+  });
+
   it('persists the runtime build on every new collection task', async () => {
     const { service, restartService } = await harness();
     const task = await service.create({

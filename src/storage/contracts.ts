@@ -10,6 +10,10 @@ import type {
   CollectionTaskStore,
 } from '../collection/contracts';
 
+export type StoreRef =
+  | { mode: 'local' }
+  | { mode: 'google'; spreadsheetId: string };
+
 export interface QueueTransitionPatch extends Partial<Pick<
   BacklinkQueueRow,
   | 'skipReason'
@@ -67,9 +71,11 @@ export interface WorkflowStores {
 
 export interface ResolvedWorkflowStores {
   key: string;
+  ref: StoreRef;
   stores: WorkflowStores;
 }
 
 export interface WorkflowStoreProvider {
   forSettings(settings: AppSettings): Promise<ResolvedWorkflowStores>;
+  forRef(ref: StoreRef): Promise<ResolvedWorkflowStores>;
 }

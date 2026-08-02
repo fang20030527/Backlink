@@ -181,6 +181,20 @@ describe('local IndexedDB storage', () => {
     });
   });
 
+  it('makes manual verification log append idempotent by log ID', async () => {
+    const { database, stores } = localStores();
+
+    await stores.logs.append(published);
+    await stores.logs.append({
+      ...published,
+      result: 'published',
+    });
+
+    await expect(database.snapshot()).resolves.toMatchObject({
+      published: [{ ...published, result: 'published' }],
+    });
+  });
+
   it('saves and reads collection tasks and library records', async () => {
     const { stores } = localStores();
 
@@ -252,7 +266,7 @@ describe('local IndexedDB storage', () => {
     await stores.queue.transition(
       pending.id,
       'processing',
-      'submitting',
+      'filled',
       {
         submissionAttemptId: 'attempt-1',
         submissionStartedAt: '2026-07-30T02:02:00.000Z',
@@ -261,7 +275,7 @@ describe('local IndexedDB storage', () => {
     );
     await stores.queue.transition(
       pending.id,
-      'submitting',
+      'filled',
       'published',
       {},
       new Date('2026-07-30T02:03:00.000Z'),

@@ -1,11 +1,9 @@
 import type { MirrorCaptureEnvelope } from '../src/capture/contracts';
+import { AiClient } from '../src/ai/client';
 import { CollectionService } from '../src/collection/service';
 import { LocalDatabase } from '../src/local/database';
 import { GoogleAuth } from '../src/platform/chrome';
-import {
-  ChromeDiagnosticStorage,
-  ChromeRateLimitStore,
-} from '../src/platform/chrome-storage';
+import { ChromeDiagnosticStorage } from '../src/platform/chrome-storage';
 import { CandidateTabGateway } from '../src/platform/candidate-tab';
 import { CollectionController } from '../src/platform/collection-controller';
 import { DiagnosticLog } from '../src/platform/diagnostics';
@@ -17,6 +15,10 @@ import {
 import { MirrorSessionStore } from '../src/platform/mirror-session-store';
 import { SettingsStore } from '../src/platform/settings';
 import { PublishingController } from '../src/platform/publishing-controller';
+import { PublishingSessionStore } from '../src/platform/publishing-session-store';
+import {
+  PublishingWorkbenchController,
+} from '../src/platform/publishing-workbench-controller';
 import { UiController } from '../src/platform/ui-controller';
 import { WorkflowService } from '../src/platform/workflow-service';
 import {
@@ -24,6 +26,7 @@ import {
 } from '../src/platform/workflow-store-provider';
 import { GoogleSheetsApi, GoogleSheetsClient } from '../src/sheets/client';
 import { AuditStore } from '../src/workflow/audits';
+import { CommentGenerator } from '../src/workflow/comment-generator';
 
 const COLLECTION_RECOVERY_ALARM = 'backlink-collection-recovery';
 const PUBLISHING_RECOVERY_ALARM = 'backlink-publishing-recovery';
@@ -39,6 +42,7 @@ async function installationInstanceId(): Promise<string> {
 }
 
 async function createRuntime() {
+  const instanceId = await installationInstanceId();
   const settings = new SettingsStore(chrome.storage.local);
   const audits = new AuditStore(chrome.storage.local);
   const auth = new GoogleAuth();
@@ -54,13 +58,12 @@ async function createRuntime() {
     new MirrorProfileStore(chrome.storage.local),
   );
   const workflow = new WorkflowService({
-    instanceId: await installationInstanceId(),
+    instanceId,
     stores,
     settings,
     audits,
     candidate,
     diagnostics,
-    rateLimitStore: new ChromeRateLimitStore(),
   });
   const collection = new CollectionService({
     stores,
@@ -79,6 +82,14 @@ async function createRuntime() {
     workflow,
     localDatabase,
   });
+  const publishingWorkbench = new PublishingWorkbenchController({
+    instanceId,
+    settings,
+    stores,
+    sessions: new PublishingSessionStore(chrome.storage.local),
+    candidate,
+    comments: new CommentGenerator(new AiClient()),
+  });
   return {
     collection,
     diagnostics,
@@ -94,6 +105,7 @@ async function createRuntime() {
       localDatabase,
       collection: collectionController,
       publishing: publishingController,
+      publishingWorkbench,
     }),
   };
 }

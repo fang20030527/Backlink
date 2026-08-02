@@ -183,6 +183,14 @@ describe('separate workflow controllers', () => {
 
   it('requires an AI key only when publishing starts', async () => {
     const settings = new SettingsStore(new MemoryArea());
+    await settings.saveProject({
+      id: 'project-1',
+      title: 'Arcade Atlas',
+      url: 'https://games.example/',
+      description: 'Browser strategy games',
+      anchorText: 'Arcade strategy guide',
+      email: 'editor@example.com',
+    });
     await settings.saveAppSettings({
       storageMode: 'local',
       activeProjectId: 'project-1',
@@ -196,7 +204,7 @@ describe('separate workflow controllers', () => {
     });
 
     await expect(publishing.start()).rejects.toThrow(
-      '请先保存 AI API Key',
+      'ai_not_configured',
     );
     expect((await settings.getAppSettings()).publishingRunning).toBe(false);
   });

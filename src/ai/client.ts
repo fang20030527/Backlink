@@ -50,9 +50,10 @@ export class AiClient {
       ? geminiResponseSchema.parse(json).candidates[0]!.content.parts
         .map((part) => part.text).join('')
       : openAiResponseSchema.parse(json).choices[0]!.message.content;
-    const normalized = text.trim();
-    if (!normalized) throw new Error('AI returned an empty comment');
-    return normalized;
+    // An empty successful response is a per-output quality failure, not a
+    // transport/configuration failure. Return it to CommentGenerator so its
+    // bounded three-attempt validation loop can retry and report `empty`.
+    return text.trim();
   }
 
   private callGemini(request: GenerateRequest): Promise<Response> {

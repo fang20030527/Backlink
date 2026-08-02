@@ -1,5 +1,3 @@
-import type { AiProvider } from '../ai/providers';
-
 export type LinkPlacement = 'website_field' | 'body_link_fallback';
 
 export type QueueStatus =
@@ -46,36 +44,14 @@ export interface BacklinkQueueRow {
   libraryRecordId: string;
   collectionTaskId: string;
   linkPlacement: LinkPlacement | '';
-  /** Persisted before an automatic click so a worker restart cannot resubmit. */
+  /** Historical V1 submission metadata; V2 never writes or retries it. */
   submissionAttemptId?: string;
   submissionStartedAt?: string;
   createdAt: string;
   updatedAt: string;
 }
 
-export interface ProjectConfig {
-  id: string;
-  name: string;
-  siteUrl: string;
-  siteDescription: string;
-  keywords: string[];
-  language: string;
-  authorName: string;
-  authorEmail: string;
-  commentStyle: string;
-  aiProvider: AiProvider;
-  model: string;
-  apiBaseUrl: string;
-  publishMode: 'manual' | 'automatic';
-  allowlistedDomains: string[];
-  discoveryProvider: DiscoveryProvider;
-  perDomainDelayMs: number;
-  globalDelayMs: number;
-  collectionMaxRows: number;
-  collectionMaxPages: number;
-  allowBodyLinkFallback: boolean;
-  extraSpamDomainTokens: string[];
-}
+export type { ProjectProfile } from '../projects/profile';
 
 export interface PublishedLogRow {
   id: string;

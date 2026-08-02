@@ -1,0 +1,55 @@
+import type { PublishingSession } from '../../src/publishing/workbench';
+
+export function publishingSession(): PublishingSession {
+  return {
+    schemaVersion: 1,
+    id: 'session-1',
+    sourceMode: 'current_tab',
+    queueId: '',
+    storeRef: null,
+    projectId: 'project-1',
+    profileRevision: 1,
+    tabId: 42,
+    requestedUrl: 'https://publisher.example/post/',
+    analysis: {
+      publishable: true,
+      skipReason: '',
+      title: 'A specific article',
+      text: 'Extracted article text.',
+      language: 'en',
+      languageConfidence: 1,
+      existingComments: [],
+      discoveredDomains: [],
+      latestCommentAt: '',
+      warnings: ['captcha', 'no_comments'],
+      formCount: 1,
+      linkPlacement: 'website_field',
+      form: {
+        adapter: 'wordpress',
+        confidence: 1,
+        selectors: {
+          author: '#author',
+          email: '#email',
+          website: '#url',
+          comment: '#comment',
+        },
+      },
+      pageIdentity: {
+        finalUrl: 'https://publisher.example/post/',
+        origin: 'https://publisher.example',
+        pageInstanceToken: 'page',
+        articleFingerprint: 'article',
+        formFingerprint: 'form',
+      },
+      tabId: 42,
+      requestedUrl: 'https://publisher.example/post/',
+    },
+    editedArticleText: 'Extracted article text.',
+    generated: null,
+    reviewedComment: '',
+    embedBodyLink: false,
+    status: 'extracted',
+    errorCode: '',
+    updatedAt: '2026-08-02T12:00:00.000Z',
+  };
+}

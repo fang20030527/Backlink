@@ -436,6 +436,164 @@ button:disabled {
 }
 .subnav button[aria-selected="true"] { border-bottom-color: var(--ink); }
 .page--publishing .page--audit .page-heading { margin-top: 8px; }
+.page--publishing { padding-bottom: 18px; }
+.publishing-mode {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin-bottom: 12px;
+  border: 1px solid var(--ink);
+}
+.publishing-mode button {
+  min-height: 42px;
+  border: 0;
+  background: var(--panel);
+  color: var(--muted);
+  font-weight: 700;
+}
+.publishing-mode button + button { border-left: 1px solid var(--ink); }
+.publishing-mode button[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--acid);
+}
+.publishing-extract { width: 100%; margin-bottom: 16px; }
+.publishing-workbench { display: grid; gap: 14px; }
+.publishing-card {
+  min-width: 0;
+  margin: 0;
+  padding: 14px;
+  border: 1px solid var(--ink);
+  background: var(--panel);
+  box-shadow: 4px 4px 0 var(--ink);
+}
+.publishing-card__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.publishing-card__head h2 { margin: 0; }
+.publishing-card label {
+  display: grid;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+.publishing-card textarea { min-height: 135px; resize: vertical; }
+.publishing-page-meta {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 5px 8px;
+  margin-bottom: 12px;
+}
+.publishing-page-meta a {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: 10px;
+  overflow-wrap: anywhere;
+}
+.publishing-page-meta span {
+  padding: 3px 5px;
+  background: var(--acid);
+  font: 10px ui-monospace, monospace;
+}
+.publishing-warning {
+  margin-bottom: 12px;
+  padding: 10px;
+  border-left: 5px solid var(--ember);
+  background: #fff4e8;
+  font-size: 11px;
+}
+.publishing-warning ul { margin: 6px 0 0; padding-left: 18px; }
+.publishing-note {
+  margin: 7px 0 0;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.5;
+}
+.publishing-project-picker {
+  display: grid;
+  gap: 8px;
+}
+.publishing-project-picker legend {
+  padding: 0 6px;
+  font: 700 10px ui-monospace, monospace;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+.publishing-project-option {
+  grid-template-columns: auto 1fr !important;
+  align-items: start;
+  padding: 10px;
+  border: 1px solid var(--line);
+  background: #fffef8;
+}
+.publishing-project-option:has(input:checked) {
+  border-color: var(--ink);
+  box-shadow: inset 4px 0 0 var(--acid);
+}
+.publishing-project-option input { width: auto; margin-top: 3px; }
+.publishing-project-option strong,
+.publishing-project-option small { display: block; color: var(--ink); }
+.publishing-project-option small {
+  margin-top: 3px;
+  color: var(--muted);
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+.translation-heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 12px;
+}
+.translation-heading > span {
+  color: #8a3a19;
+  font-size: 9px;
+  font-weight: 700;
+}
+.publishing-comment-card textarea[readonly] {
+  background: #e8e5da;
+  color: #55534c;
+}
+.link-placement-preview {
+  margin: 12px 0 0;
+  padding: 8px;
+  background: rgb(200 255 61 / 35%);
+  font-size: 10px;
+  font-weight: 700;
+}
+.publishing-switch {
+  grid-template-columns: auto 1fr !important;
+  align-items: center;
+  margin-top: 9px;
+}
+.publishing-switch input { width: auto; }
+.publishing-actions {
+  position: sticky;
+  bottom: 64px;
+  z-index: 3;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(72px, 1fr));
+  gap: 7px;
+  padding: 8px;
+  border: 1px solid var(--ink);
+  background: rgb(248 246 237 / 96%);
+  backdrop-filter: blur(12px);
+}
+.publishing-actions .button { min-width: 0; padding-inline: 7px; font-size: 11px; }
+.publishing-legacy-reviews {
+  margin-top: 18px;
+  padding: 10px;
+  border: 1px dashed var(--line);
+}
+.publishing-legacy-reviews > summary {
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 700;
+}
+.publishing-legacy-reviews[open] > summary { margin-bottom: 12px; }
 .queue-list { margin-top: 16px; }
 .queue-list article { display: grid; grid-template-columns: 1fr auto; gap: 4px; }
 .queue-list small { grid-column: 1 / -1; color: var(--muted); overflow-wrap: anywhere; }

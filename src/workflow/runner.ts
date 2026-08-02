@@ -1,79 +1,77 @@
+import { AiRequestError } from '../ai/errors';
 import type {
-  CandidateAnalysis,
+  AnalyzedCandidate,
   CandidateProbePolicy,
 } from '../candidate/contracts';
-import { stableId } from '../core/ids';
-import type {
-  BacklinkQueueRow,
-  DiscoveredDomainRow,
-  ProjectConfig,
-  PublishedLogRow,
-  QueueStatus,
-} from '../core/models';
-import type { PublishOutcome } from '../publish/publisher';
+import type { BacklinkQueueRow } from '../core/models';
 import {
-  formatForAdapter,
-  renderSingleBodyLink,
-} from '../publish/link-renderer';
-import type { QueueStore } from '../storage/contracts';
-import type { AuditRecord } from './audits';
+  isCompleteProjectProfile,
+  profileDigest,
+  type ProjectRecord,
+} from '../projects/profile';
+import type { QueueStore, StoreRef } from '../storage/contracts';
+import type { AuditRecordV2 } from './audits';
+import {
+  CommentQualityError,
+  type AiRuntimeSettings,
+} from './comment-generator';
 
 interface WorkflowDependencies {
   instanceId: string;
   projectId: string;
+  storeRef: StoreRef;
+  aiSettings: AiRuntimeSettings;
   queue: Pick<QueueStore, 'claimNext' | 'transition'>;
-  projects: { get(id: string): Promise<ProjectConfig | undefined> };
+  projects: { get(id: string): Promise<ProjectRecord | undefined> };
   candidate: {
     analyze(
       url: string,
       policy?: CandidateProbePolicy,
-    ): Promise<CandidateAnalysis>;
+    ): Promise<AnalyzedCandidate>;
   };
   comments: {
     generate(
       task: BacklinkQueueRow,
-      analysis: CandidateAnalysis,
-      project: ProjectConfig,
+      analysis: AnalyzedCandidate,
+      project: ProjectRecord['profile'],
+      aiSettings: AiRuntimeSettings,
     ): Promise<string>;
   };
-  publisher: {
-    publish(input: {
-      url: string;
-      project: ProjectConfig;
-      form: NonNullable<CandidateAnalysis['form']>;
-      comment: string;
-      policy: CandidateProbePolicy;
-      beforeSubmit: () => Promise<void>;
-    }): Promise<PublishOutcome>;
+  audits: {
+    save(record: AuditRecordV2): Promise<unknown>;
+    remove(id: string): Promise<unknown>;
   };
-  logs: { append(row: PublishedLogRow): Promise<unknown> };
-  domains: { upsert(rows: DiscoveredDomainRow[]): Promise<unknown> };
-  audits: { save(record: AuditRecord): Promise<unknown> };
   errors?: {
     record(error: unknown, task: BacklinkQueueRow): Promise<unknown>;
   };
-  state: { isPaused(): Promise<boolean> };
+  state: {
+    isPaused(): Promise<boolean>;
+    pause(): Promise<void>;
+  };
   clock: () => Date;
-  idFactory?: () => string;
 }
 
-function queueStatusForOutcome(
-  outcome: Exclude<PublishOutcome, { result: 'filled' }>,
-): QueueStatus {
-  switch (outcome.result) {
-    case 'published': return 'published';
-    case 'pending_moderation': return 'pending_moderation';
-    case 'comment_published_link_removed':
-      return 'comment_published_link_removed';
-    case 'unknown': return 'submission_unknown';
-    case 'failed': return 'failed';
-  }
+function isRecoverable(error: unknown): boolean {
+  if (error instanceof CommentQualityError) return false;
+  if (error instanceof AiRequestError) return true;
+  if (error instanceof TypeError) return true;
+  const message = error instanceof Error ? error.message : String(error);
+  return [
+    'ai_not_configured',
+    'candidate_permission_missing',
+    'project_incomplete',
+    'audit_persistence_failed',
+    'storage_context_unavailable',
+    'target_document_unavailable',
+    'target_tab_missing',
+    'queue_persistence_failed',
+  ].includes(message);
 }
 
 export class WorkflowRunner {
   constructor(private readonly dependencies: WorkflowDependencies) {}
 
-  async runOne(): Promise<'idle' | 'skipped' | 'processed'> {
+  async runOne(): Promise<'idle' | 'skipped' | 'processed' | 'paused'> {
     if (await this.dependencies.state.isPaused()) return 'idle';
     const now = this.dependencies.clock();
     const task = await this.dependencies.queue.claimNext(
@@ -89,12 +87,13 @@ export class WorkflowRunner {
       'processing',
       { expectedClaimedBy: this.dependencies.instanceId },
     );
-    const execution = { activeStatus: 'processing' as QueueStatus };
     try {
       const project = await this.dependencies.projects.get(task.projectId);
-      if (!project) throw new Error(`Project not found: ${task.projectId}`);
+      if (!isCompleteProjectProfile(project)) {
+        throw new Error('project_incomplete');
+      }
       const policy: CandidateProbePolicy = {
-        allowBodyLinkFallback: project.allowBodyLinkFallback,
+        allowBodyLinkFallback: true,
         requireRecentComment: true,
         maxCommentAgeYears: 2,
         now: now.toISOString(),
@@ -116,157 +115,93 @@ export class WorkflowRunner {
       }
       if (!analysis.form) throw new Error('Publishable candidate has no form map');
 
-      const generatedComment = await this.dependencies.comments.generate(
+      const commentBody = await this.dependencies.comments.generate(
         task,
         analysis,
-        project,
+        project.profile,
+        this.dependencies.aiSettings,
       );
-      const comment = analysis.linkPlacement === 'body_link_fallback'
-        ? renderSingleBodyLink(generatedComment, {
-          format: formatForAdapter(analysis.form.adapter),
-          url: project.siteUrl,
-          anchorText: project.name,
-        })
-        : generatedComment;
-      const outcome = await this.dependencies.publisher.publish({
-        url: task.url,
-        project,
+      const createdAt = this.dependencies.clock().toISOString();
+      const record: AuditRecordV2 = {
+        schemaVersion: 2,
+        id: task.id,
+        projectId: task.projectId,
+        storeRef: this.dependencies.storeRef,
+        profileRevision: project.profile.profileRevision,
+        profileDigest: await profileDigest(project.profile),
+        requestedUrl: analysis.requestedUrl,
+        finalUrl: analysis.pageIdentity.finalUrl,
+        origin: analysis.pageIdentity.origin,
+        tabId: analysis.tabId,
+        pageInstanceToken: analysis.pageIdentity.pageInstanceToken,
+        articleTitle: analysis.title,
+        language: analysis.language,
+        languageConfidence: analysis.languageConfidence,
+        excerpt: analysis.text.slice(0, 1_000),
+        articleFingerprint: analysis.pageIdentity.articleFingerprint,
         form: analysis.form,
-        comment,
-        policy,
-        beforeSubmit: async () => {
-          const attemptStartedAt = this.dependencies.clock();
-          await this.dependencies.queue.transition(
-            task.id,
-            'processing',
-            'submitting',
-            {
-              submissionAttemptId: this.dependencies.idFactory?.()
-                ?? crypto.randomUUID(),
-              submissionStartedAt: attemptStartedAt.toISOString(),
-              expectedClaimedBy: this.dependencies.instanceId,
-            },
-            attemptStartedAt,
-          );
-          execution.activeStatus = 'submitting';
-        },
-      });
-      await this.persistOutcome(
-        task,
-        project,
-        analysis,
-        comment,
-        outcome,
-        execution.activeStatus,
-      );
+        formFingerprint: analysis.pageIdentity.formFingerprint,
+        linkPlacement: this.requireLinkPlacement(analysis.linkPlacement),
+        commentBody,
+        qualityCodes: ['generated_quality_passed'],
+        createdAt,
+        updatedAt: createdAt,
+      };
+      try {
+        await this.dependencies.audits.save(record);
+      } catch {
+        throw new Error('audit_persistence_failed');
+      }
+      try {
+        await this.dependencies.queue.transition(
+          task.id,
+          'processing',
+          'filled',
+          {
+            claimedBy: '',
+            leaseUntil: '',
+            expectedClaimedBy: this.dependencies.instanceId,
+          },
+        );
+      } catch {
+        // Keep the already-persisted review. A remote queue transition can be
+        // applied even when its response is lost; deleting the audit here
+        // could otherwise leave an ambiguous `filled` row with no review.
+        // Retrying by the same ID is idempotent and replaces this record.
+        throw new Error('queue_persistence_failed');
+      }
       return 'processed';
     } catch (error) {
-      await this.dependencies.errors?.record(error, task);
-      const terminal: QueueStatus = execution.activeStatus === 'submitting'
-        ? 'submission_unknown'
-        : 'failed';
+      await this.dependencies.errors?.record(error, task).catch(() => undefined);
+      const recoverable = isRecoverable(error);
       await this.dependencies.queue.transition(
         task.id,
-        execution.activeStatus,
-        terminal,
+        'processing',
+        recoverable ? 'pending' : 'failed',
         {
           claimedBy: '',
           leaseUntil: '',
           expectedClaimedBy: this.dependencies.instanceId,
         },
       ).catch(() => undefined);
+      if (recoverable) {
+        await this.dependencies.state.pause();
+        return 'paused';
+      }
       return 'processed';
     }
   }
 
-  async runBatch(maxTasks = 10): Promise<void> {
-    for (let index = 0; index < maxTasks; index += 1) {
-      if (await this.runOne() === 'idle') break;
-    }
+
+  private requireLinkPlacement(value: string): 'website_field' | 'body_link_fallback' {
+    if (value === 'website_field' || value === 'body_link_fallback') return value;
+    throw new Error('Publishable candidate has no safe link placement');
   }
 
-  private async persistOutcome(
-    task: BacklinkQueueRow,
-    project: ProjectConfig,
-    analysis: CandidateAnalysis,
-    comment: string,
-    outcome: PublishOutcome,
-    activeStatus: QueueStatus,
-  ): Promise<void> {
-    if (outcome.result === 'filled') {
-      if (!analysis.form) throw new Error('Filled candidate has no form map');
-      await this.dependencies.audits.save({
-        id: task.id,
-        projectId: task.projectId,
-        url: task.url,
-        domain: new URL(task.url).hostname,
-        language: analysis.language,
-        adapter: analysis.form.adapter,
-        title: analysis.title,
-        comment,
-        checks: analysis.linkPlacement === 'body_link_fallback'
-          ? ['语言一致', '正文仅一个链接', '相关性检查通过']
-          : ['语言一致', '无正文链接', '相关性检查通过'],
-        form: analysis.form,
-        createdAt: this.dependencies.clock().toISOString(),
-      });
-      await this.dependencies.queue.transition(
-        task.id,
-        'processing',
-        'filled',
-        {
-          claimedBy: '',
-          leaseUntil: '',
-          expectedClaimedBy: this.dependencies.instanceId,
-        },
-      );
-      return;
+  async runBatch(maxTasks = 10): Promise<void> {
+    for (let index = 0; index < maxTasks; index += 1) {
+      const result = await this.runOne();
+      if (result === 'idle' || result === 'paused') break;
     }
-
-    if (activeStatus !== 'submitting') {
-      throw new Error('Automatic outcome has no persisted submission attempt');
-    }
-    const now = this.dependencies.clock();
-    await this.dependencies.logs.append({
-      id: await stableId([task.id, now.toISOString(), outcome.result]),
-      queueId: task.id,
-      projectId: task.projectId,
-      url: task.url,
-      mode: project.publishMode,
-      comment,
-      submittedAt: now.toISOString(),
-      result: outcome.result,
-      resultUrl: outcome.resultUrl,
-    });
-
-    const terminal = queueStatusForOutcome(outcome);
-    await this.dependencies.queue.transition(
-      task.id,
-      'submitting',
-      terminal,
-      {
-        claimedBy: '',
-        leaseUntil: '',
-        expectedClaimedBy: this.dependencies.instanceId,
-      },
-    );
-    if (terminal !== 'published') return;
-
-    const domains = await Promise.all(
-      analysis.discoveredDomains.map(async (domain): Promise<DiscoveredDomainRow> => ({
-        id: await stableId([task.projectId, domain]),
-        projectId: task.projectId,
-        domain,
-        sourceUrl: task.url,
-        sourceProvider: project.discoveryProvider,
-        status: 'new',
-        skipReason: '',
-        claimedBy: '',
-        leaseUntil: '',
-        discoveredAt: now.toISOString(),
-        updatedAt: now.toISOString(),
-      })),
-    );
-    if (domains.length > 0) await this.dependencies.domains.upsert(domains);
   }
 }

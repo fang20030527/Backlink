@@ -1,11 +1,16 @@
-import type { CommentFormAdapter, CommentFormMap } from '../contracts';
+import type { CommentFormAdapter, FillFormMap } from '../contracts';
 
-function usable(element: Element | null): element is HTMLElement {
-  return (
-    element instanceof HTMLElement
+function usable(
+  document: Document,
+  element: Element | null,
+): element is HTMLElement {
+  const view = document.defaultView;
+  return Boolean(
+    view
+    && element instanceof view.HTMLElement
     && !element.hidden
     && element.getAttribute('aria-hidden') !== 'true'
-    && !(element instanceof HTMLInputElement && element.type === 'hidden')
+    && !(element instanceof view.HTMLInputElement && element.type === 'hidden'),
   );
 }
 
@@ -16,7 +21,7 @@ function uniqueSelector(
 ): string | null {
   for (const selector of candidates) {
     const matches = form.querySelectorAll(selector);
-    if (matches.length !== 1 || !usable(matches[0] ?? null)) continue;
+    if (matches.length !== 1 || !usable(document, matches[0] ?? null)) continue;
     if (document.querySelectorAll(selector).length === 1) return selector;
   }
   return null;
@@ -25,7 +30,7 @@ function uniqueSelector(
 export const genericCommentAdapter: CommentFormAdapter = {
   name: 'generic',
 
-  map(document, form): CommentFormMap | null {
+  map(document, form): FillFormMap | null {
     const author = uniqueSelector(document, form, [
       'input[autocomplete="name"]',
       'input[name="author"]',
@@ -46,20 +51,14 @@ export const genericCommentAdapter: CommentFormAdapter = {
       'textarea[name="comment"]',
       'textarea[id*="comment"]',
     ]);
-    const submit = uniqueSelector(document, form, [
-      'button[type="submit"]',
-      'input[type="submit"]',
-    ]);
 
-    if (!author || !email || !comment || !submit) return null;
+    if (!author || !email || !comment) return null;
     return {
       adapter: 'generic',
-      // Generic field heuristics are manual-only and intentionally remain
-      // below the automatic-publish confidence threshold.
       confidence: 0.8,
-      actionUrl: form.action,
+      ...(form.action ? { actionUrl: form.action } : {}),
       method: form.method.toLowerCase() === 'post' ? 'post' : 'get',
-      selectors: { author, email, website, comment, submit },
+      selectors: { author, email, website, comment },
     };
   },
 };

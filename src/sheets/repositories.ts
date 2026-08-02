@@ -299,6 +299,11 @@ export class PublishedLogRepository implements PublishedLogStore {
   ) {}
 
   async append(row: PublishedLogRow): Promise<void> {
+    const existing = await this.api.readValues(
+      this.spreadsheetId,
+      'published_log!A2:A',
+    );
+    if (existing.some((cells) => cells[0] === row.id)) return;
     await this.api.appendValues(
       this.spreadsheetId,
       'published_log!A:I',

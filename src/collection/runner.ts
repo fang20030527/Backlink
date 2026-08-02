@@ -1,4 +1,4 @@
-import type { ProjectConfig } from '../core/models';
+import type { ProjectProfile } from '../projects/profile';
 import { stableId } from '../core/ids';
 import { normalizeUrl } from '../core/normalize';
 import type { MirrorSessionStore } from '../platform/mirror-session-store';
@@ -30,7 +30,7 @@ export interface CollectionRunnerDependencies {
   sessions: MirrorSessionStore;
   inbox: CollectionCaptureInbox;
   candidate: CandidateProbe;
-  project: ProjectConfig;
+  project: ProjectProfile;
   clock: () => Date;
   captureTimeoutMs: number;
 }
@@ -149,7 +149,7 @@ export class CollectionRunner {
 
       const firstLayer = filterSemrushRow(
         row,
-        this.dependencies.project.extraSpamDomainTokens,
+        this.dependencies.project.legacySpamDomainTokens,
       );
       const urlDecision = firstLayer.keep
         ? scoreArticleUrl(row.sourceUrl)
@@ -300,9 +300,8 @@ export class CollectionRunner {
       const analysis = await this.dependencies.candidate.probe(
         record.sourceUrl,
         {
-          allowBodyLinkFallback: (
-            this.dependencies.project.allowBodyLinkFallback
-          ),
+          allowBodyLinkFallback:
+            this.dependencies.project.legacyAllowBodyLinkFallback,
           requireRecentComment: true,
           maxCommentAgeYears: 2,
           now: nowIso,

@@ -1,25 +1,31 @@
 import { analyzeCandidate } from '../src/candidate/analyze';
 import type {
+  CandidatePageIdentity,
   CandidateProbePolicy,
-  CommentFormMap,
 } from '../src/candidate/contracts';
 import {
-  clickCommentSubmit,
-  fillCommentForm,
+  fillCommentFormForIdentity,
   type CommentFormValues,
 } from '../src/candidate/page-operations';
+import { stableId } from '../src/core/ids';
+
+interface SubmissionSignalInput {
+  submittedComment: string;
+  expectedLinkUrl: string;
+}
 
 type CandidateMessage =
   | { type: 'ANALYZE_CANDIDATE'; policy?: CandidateProbePolicy }
-  | { type: 'FILL_COMMENT'; form: CommentFormMap; values: CommentFormValues }
-  | { type: 'SUBMIT_COMMENT'; form: CommentFormMap }
   | {
-    type: 'SNAPSHOT_SUBMISSION_SIGNALS';
-    input?: { submittedComment: string; expectedLinkUrl: string };
-  };
+    type: 'FILL_COMMENT_ATOMIC';
+    expectedIdentity: CandidatePageIdentity;
+    policy: CandidateProbePolicy;
+    values: CommentFormValues;
+  }
+  | { type: 'SNAPSHOT_SUBMISSION_SIGNALS'; input?: SubmissionSignalInput };
 
 function normalizeText(value: string): string {
-  return value.replace(/\s+/g, ' ').trim().toLowerCase();
+  return value.replace(/\s+/gu, ' ').trim().toLowerCase();
 }
 
 function plainText(value: string): string {
@@ -41,13 +47,28 @@ function submittedCommentContainer(element: HTMLElement): HTMLElement {
   ) ?? element;
 }
 
-function submissionSignals(input?: {
-  submittedComment: string;
-  expectedLinkUrl: string;
-}) {
+function signalKind(value: string): 'none' | 'success' | 'moderation' | 'other' {
+  if (!value) return 'none';
+  if (/awaiting moderation|held for moderation|pending moderation/i.test(value)) {
+    return 'moderation';
+  }
+  if (/comment (?:was )?(?:submitted|posted|published)|thank you for (?:your )?comment/i.test(value)) {
+    return 'success';
+  }
+  return 'other';
+}
+
+async function submissionSignals(input?: SubmissionSignalInput) {
   const texts = (selector: string) => [...document.querySelectorAll(selector)]
-    .map((element) => element.textContent?.replace(/\s+/g, ' ').trim() ?? '')
+    .map((element) => element.textContent?.replace(/\s+/gu, ' ').trim() ?? '')
     .filter(Boolean);
+  const successText = texts(
+    '.comment-awaiting-moderation, .comment-form-success, '
+    + '[role="status"], .success',
+  ).join(' ');
+  const errorText = texts(
+    '.comment-form-error, [role="alert"], .error',
+  ).join(' ');
   const commentElements = [
     ...document.querySelectorAll<HTMLElement>(
       '.comment-content, [itemprop="commentText"]',
@@ -74,14 +95,10 @@ function submissionSignals(input?: {
     : undefined;
   return {
     url: location.href,
-    successText: texts(
-      '.comment-awaiting-moderation, .comment-form-success, '
-      + '[role="status"], .success',
-    ).join(' '),
-    errorText: texts(
-      '.comment-form-error, [role="alert"], .error',
-    ).join(' '),
-    comments: texts('.comment-content, [itemprop="commentText"]').slice(0, 100),
+    successKind: signalKind(successText),
+    successFingerprint: await stableId([normalizeText(successText)]),
+    errorFingerprint: await stableId([normalizeText(errorText)]),
+    commentCount: commentElements.length,
     ...(input ? {
       submittedCommentFound: Boolean(submittedElement),
       submittedLinkFound: Boolean(submittedLinkFound),
@@ -95,24 +112,32 @@ export default defineContentScript({
   main() {
     const guard = globalThis as typeof globalThis & {
       __backlinkCandidateListenerInstalled?: boolean;
+      __backlinkCandidatePageInstanceToken?: string;
     };
+    const pageInstanceToken = guard.__backlinkCandidatePageInstanceToken
+      ?? crypto.randomUUID();
+    guard.__backlinkCandidatePageInstanceToken = pageInstanceToken;
     if (guard.__backlinkCandidateListenerInstalled) return;
     guard.__backlinkCandidateListenerInstalled = true;
 
     chrome.runtime.onMessage.addListener((message: CandidateMessage) => {
       if (message.type === 'ANALYZE_CANDIDATE') {
-        return Promise.resolve(analyzeCandidate(document, message.policy));
+        return analyzeCandidate(
+          document,
+          message.policy,
+          pageInstanceToken,
+        );
       }
-      if (message.type === 'FILL_COMMENT') {
-        fillCommentForm(document, message.form, message.values);
-        return Promise.resolve({ ok: true });
-      }
-      if (message.type === 'SUBMIT_COMMENT') {
-        clickCommentSubmit(document, message.form);
-        return Promise.resolve({ ok: true });
+      if (message.type === 'FILL_COMMENT_ATOMIC') {
+        return fillCommentFormForIdentity(document, {
+          expectedIdentity: message.expectedIdentity,
+          policy: message.policy,
+          pageInstanceToken,
+          values: message.values,
+        });
       }
       if (message.type === 'SNAPSHOT_SUBMISSION_SIGNALS') {
-        return Promise.resolve(submissionSignals(message.input));
+        return submissionSignals(message.input);
       }
       return undefined;
     });

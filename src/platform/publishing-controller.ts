@@ -1,4 +1,5 @@
 import type { BacklinkQueueRow } from '../core/models';
+import { isCompleteProjectProfile } from '../projects/profile';
 import type { LocalDatabase } from '../local/database';
 import type { SettingsStore } from './settings';
 import type { WorkflowService } from './workflow-service';
@@ -35,8 +36,8 @@ export type PublishingPageResult = PagedResult<BacklinkQueueRow>;
 
 function phaseFor(row: BacklinkQueueRow): string {
   return row.status === 'submitting'
-    ? '等待并验证提交结果'
-    : '分析并生成评论';
+    ? '历史提交状态待安全恢复'
+    : '分析并生成待审核评论';
 }
 
 export class PublishingController {
@@ -58,8 +59,9 @@ export class PublishingController {
     } else {
       await this.options.localDatabase.verify();
     }
-    if (!app.activeProjectId) throw new Error('请先创建并选择项目');
-    if (!app.aiApiKey) throw new Error('请先保存 AI API Key');
+    const project = await this.options.settings.getProjectRecord(app.activeProjectId);
+    if (!isCompleteProjectProfile(project)) throw new Error('project_incomplete');
+    if (!app.aiApiKey) throw new Error('ai_not_configured');
     await this.options.settings.saveAppSettings({ publishingRunning: true });
     void this.options.workflow.wake();
   }

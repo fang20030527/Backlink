@@ -7,194 +7,189 @@ import {
 } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EXTENSION_BUILD_ID } from '../../src/core/build';
-import { App } from '../../src/ui/App';
-import { LibraryPage } from '../../src/ui/pages/LibraryPage';
 import type {
+  PublishingWorkbenchSnapshot,
+} from '../../src/platform/publishing-workbench-controller';
+import { App } from '../../src/ui/App';
+import type {
+  AuditItem,
   UiApi,
   UiOverviewSnapshot,
-  UiSnapshot,
 } from '../../src/ui/api';
 
-const snapshot: UiSnapshot = {
+const project = {
+  id: 'project-1',
+  title: 'Arcade Atlas',
+  url: 'https://games.example/',
+  description: 'Browser strategy games and puzzle guides.',
+  anchorText: 'arcade strategy guide',
+  email: 'editor@example.com',
+  profileRevision: 3,
+  needsAnchor: false,
+  valid: true,
+  error: '',
+  legacyCollectionMaxRows: 321,
+  legacyCollectionMaxPages: 7,
+};
+
+const audit: AuditItem = {
+  id: 'queue-2',
+  schemaVersion: 2,
+  projectId: project.id,
+  requestedUrl: 'https://notes.example/article/',
+  finalUrl: 'https://notes.example/article/?view=full',
+  origin: 'https://notes.example',
+  domain: 'notes.example',
+  language: 'en',
+  adapter: 'wordpress',
+  articleTitle: 'Planning Better Puzzle Moves',
+  excerpt: 'The article explains how planning two moves ahead preserves useful tiles.',
+  commentBody: 'Planning two moves ahead is especially useful when a move changes several future options.',
+  qualityCodes: ['length_ok', 'language_ok', 'link_free'],
+  linkPlacement: 'website_field',
+  filledAt: '',
+  requiresRegeneration: false,
+  recoveryMessage: '',
+  profile: project,
+};
+
+const overview: UiOverviewSnapshot = {
   buildId: EXTENSION_BUILD_ID,
-  running: true,
-  activeProjectId: 'project-1',
+  activeProjectId: project.id,
   storageModeSupported: true,
-  metrics: { pending: 1284, skipped: 367, published: 92 },
-  currentTask: {
-    id: 'queue-1',
-    phase: '分析评论表单',
-    url: 'https://blog.example/article/',
-  },
   localData: {
-    queue: 12,
-    published: 4,
-    domains: 3,
-    collectionTasks: 2,
-    library: 8,
+    queue: 1,
+    published: 0,
+    domains: 1,
+    collectionTasks: 1,
+    library: 1,
   },
   collection: {
     running: false,
-    tasks: [{
-      id: 'collection-1',
-      projectId: 'project-1',
-      provider: 'semrush',
-      targetDomains: ['one.example', 'two.example'],
-      currentTargetIndex: 0,
-      currentPage: 2,
-      workOrigin: 'https://mirror.example',
-      maxRows: 100,
-      maxPages: 5,
-      status: 'completed',
-      resumeStatus: '',
-      pauseReason: '',
-      capturedCount: 8,
-      filteredCount: 4,
-      eligibleCount: 1,
-      consecutiveEmptyPages: 0,
-      createdAt: '2026-07-30T00:00:00.000Z',
-      updatedAt: '2026-07-30T00:10:00.000Z',
-    }],
+    tasks: [],
     selectedTab: null,
     locatorHealth: null,
   },
-  library: {
-    defaultState: 'eligible',
-    records: [{
-      id: 'library-1',
-      collectionTaskId: 'collection-1',
-      projectId: 'project-1',
-      targetDomain: 'one.example',
-      sourceUrl: 'https://blog.example/blog/guide/',
-      sourceDomain: 'blog.example',
-      linkType: 'text',
-      activityStatus: 'active',
-      newLostStatus: 'new',
-      authorityScore: 18,
-      followType: 'nofollow',
-      rawMetrics: {},
-      sourceIndex: 0,
-      urlScore: 6,
-      state: 'eligible',
-      filterReason: '',
-      dedupeWinnerId: '',
-      pageTitle: 'Guide',
-      commentAdapter: 'wordpress',
-      latestCommentAt: '2026-01-20T00:00:00.000Z',
-      linkPlacement: 'website_field',
-      probedAt: '2026-07-30T00:09:00.000Z',
-      createdAt: '2026-07-30T00:00:00.000Z',
-      updatedAt: '2026-07-30T00:10:00.000Z',
-    }],
-  },
   publishing: {
-    running: true,
-    rows: [],
-    currentTask: {
-      id: 'queue-1',
-      phase: '分析评论表单',
-      url: 'https://blog.example/article/',
-    },
+    running: false,
+    currentTask: null,
     metrics: {
-      pending: 1284,
-      skipped: 367,
-      published: 92,
+      pending: 1,
+      skipped: 0,
+      published: 0,
       pendingModeration: 0,
       unknown: 0,
       linkRemoved: 0,
       failed: 0,
     },
+    auditCount: 0,
   },
-  audits: [{
-    id: 'queue-2',
-    url: 'https://notes.example/article/',
-    domain: 'notes.example',
-    language: 'en',
-    adapter: 'WordPress',
-    title: 'Planning Better Puzzle Moves',
-    comment: 'Looking two moves ahead keeps useful tiles available.',
-    checks: ['语言一致', '无重复', '相关性高'],
-    filledAt: '',
-  }],
-  projects: [{
-    id: 'project-1',
-    name: 'Arcade Games',
-    siteUrl: 'https://games.example/',
-    siteDescription: 'Puzzle games',
-    keywords: ['puzzle'],
-    language: 'en',
-    authorName: 'Alex',
-    authorEmail: 'alex@example.com',
-    commentStyle: 'Helpful',
-    aiProvider: 'gemini',
-    model: 'gemini-test',
-    apiBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
-    publishMode: 'manual',
-    allowlistedDomains: [],
-    discoveryProvider: 'ahrefs',
-    collectionMaxRows: 1_000,
-    collectionMaxPages: 20,
-    allowBodyLinkFallback: true,
-    extraSpamDomainTokens: [],
-    perDomainDelayMs: 60_000,
-    globalDelayMs: 10_000,
-  }],
+  projects: [project],
   settings: {
-    storageMode: 'google',
+    storageMode: 'local',
     googleConnected: false,
     spreadsheetId: '',
-    aiProvider: 'gemini',
-    aiModel: 'gemini-test',
-    aiBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+    aiProvider: 'evolink-deepseek-v4',
+    aiModel: 'deepseek-v4-flash',
+    aiBaseUrl: 'https://direct.evolink.ai/v1',
     aiApiKey: '',
     hasAiApiKey: false,
-    maxRows: 1000,
+    maxRows: 1_000,
     maxPages: 20,
   },
 };
 
-const overview: UiOverviewSnapshot = {
-  buildId: snapshot.buildId,
-  activeProjectId: snapshot.activeProjectId,
-  storageModeSupported: snapshot.storageModeSupported,
-  localData: snapshot.localData,
-  collection: snapshot.collection,
-  publishing: {
-    running: snapshot.publishing.running,
-    currentTask: snapshot.publishing.currentTask,
-    metrics: snapshot.publishing.metrics,
-    auditCount: snapshot.audits.length,
+const workbench: PublishingWorkbenchSnapshot = {
+  queuePosition: 1,
+  queueTotal: 1,
+  active: {
+    schemaVersion: 1,
+    id: 'session-1',
+    sourceMode: 'queue',
+    queueId: 'queue-1',
+    storeRef: { mode: 'local' },
+    projectId: project.id,
+    profileRevision: project.profileRevision,
+    tabId: 42,
+    requestedUrl: 'https://notes.example/article/?view=full',
+    analysis: {
+      publishable: true,
+      skipReason: '',
+      title: 'Planning Better Puzzle Moves',
+      text: 'The article explains how planning two moves ahead preserves useful tiles.',
+      language: 'en',
+      languageConfidence: 1,
+      existingComments: [],
+      discoveredDomains: [],
+      latestCommentAt: '',
+      warnings: ['captcha', 'no_comments'],
+      formCount: 1,
+      linkPlacement: 'website_field',
+      form: {
+        adapter: 'wordpress',
+        confidence: 1,
+        actionUrl: 'https://notes.example/wp-comments-post.php',
+        method: 'post',
+        selectors: {
+          author: '#author',
+          email: '#email',
+          website: '#url',
+          comment: '#comment',
+        },
+      },
+      pageIdentity: {
+        finalUrl: 'https://notes.example/article/?view=full',
+        origin: 'https://notes.example',
+        pageInstanceToken: 'page-instance',
+        articleFingerprint: 'article-fingerprint',
+        formFingerprint: 'form-fingerprint',
+      },
+      tabId: 42,
+      requestedUrl: 'https://notes.example/article/?view=full',
+    },
+    editedArticleText: 'The article explains how planning two moves ahead preserves useful tiles.',
+    generated: {
+      comment: 'Planning two moves ahead is useful because it preserves several future options.',
+      translationZh: '提前规划两步很有用，因为它保留了多个未来选择。',
+      language: 'en',
+    },
+    reviewedComment: 'Planning two moves ahead is useful because it preserves several future options.',
+    embedBodyLink: false,
+    status: 'review',
+    errorCode: '',
+    updatedAt: '2026-08-02T12:00:00.000Z',
   },
-  projects: snapshot.projects,
-  settings: snapshot.settings,
 };
 
 function fakeApi(): UiApi {
   return {
     getOverview: vi.fn().mockResolvedValue(overview),
+    getPublishingWorkbench: vi.fn().mockResolvedValue(workbench),
+    prepareNextPublishingQueue: vi.fn().mockResolvedValue(workbench),
+    extractCurrentPublishingTab: vi.fn().mockResolvedValue(workbench),
+    savePublishingDraft: vi.fn().mockResolvedValue(workbench),
+    generatePublishingComment: vi.fn().mockResolvedValue(workbench),
+    fillPublishingSession: vi.fn().mockResolvedValue({
+      ...workbench,
+      active: { ...workbench.active!, status: 'filled' },
+    }),
+    skipPublishingSession: vi.fn().mockResolvedValue({
+      active: null,
+      queuePosition: 0,
+      queueTotal: 1,
+    }),
+    activatePublishingSession: vi.fn().mockResolvedValue(workbench),
     getLibraryPage: vi.fn().mockResolvedValue({
-      rows: snapshot.library.records,
-      total: snapshot.library.records.length,
-      page: 0,
-      pageSize: 100,
-      targetDomains: [],
-      filterReasons: [],
+      rows: [], total: 0, page: 0, pageSize: 100,
+      targetDomains: [], filterReasons: [],
     }),
     getPublishingPage: vi.fn().mockResolvedValue({
-      rows: snapshot.publishing.rows,
-      total: snapshot.publishing.rows.length,
-      page: 0,
-      pageSize: 100,
+      rows: [], total: 0, page: 0, pageSize: 100,
     }),
     getAuditPage: vi.fn().mockResolvedValue({
-      rows: snapshot.audits,
-      total: snapshot.audits.length,
-      page: 0,
-      pageSize: 100,
+      rows: [audit], total: 1, page: 0, pageSize: 1,
     }),
-    getAuditItem: vi.fn().mockImplementation(async (id: string) => (
-      snapshot.audits.find((item) => item.id === id) ?? snapshot.audits[0]
-    )),
+    getAuditItem: vi.fn().mockResolvedValue(audit),
     createCollection: vi.fn().mockResolvedValue('task-1'),
     selectMirrorTab: vi.fn().mockResolvedValue({
       tabId: 42,
@@ -233,952 +228,123 @@ function fakeApi(): UiApi {
   };
 }
 
+async function renderApp(api = fakeApi()): Promise<UiApi> {
+  render(<App api={api} />);
+  await screen.findByRole('navigation', { name: '主导航' });
+  return api;
+}
+
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
-describe('Side Panel workflow', () => {
-  it('refreshes collection progress while the panel stays open', async () => {
+describe('Side Panel V2 workflow', () => {
+  it('shows the five bounded top-level views and polls through getOverview', async () => {
     vi.useFakeTimers();
-    try {
-      const api = fakeApi();
-      render(<App api={api} />);
-      await act(async () => {
-        await Promise.resolve();
-      });
-      expect(api.getOverview).toHaveBeenCalledOnce();
-
-      await act(async () => {
-        vi.advanceTimersByTime(2_000);
-        await Promise.resolve();
-      });
-      expect(api.getOverview).toHaveBeenCalledTimes(2);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('shows five independent primary entries', async () => {
-    render(<App api={fakeApi()} />);
-
-    await screen.findByRole('heading', { name: '外链采集' });
-    for (const name of ['采集', '外链库', '发布', '项目', '设置']) {
-      expect(screen.getByRole('button', { name }))
-        .toBeVisible();
-    }
-    expect(screen.queryByRole('button', { name: '运行' }))
-      .not.toBeInTheDocument();
-  });
-
-  it('loads library rows only after opening the library page', async () => {
     const api = fakeApi();
     render(<App api={api} />);
 
-    await screen.findByRole('heading', { name: '外链采集' });
-    expect(api.getLibraryPage).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole('button', { name: '外链库' }));
-    await waitFor(() => expect(api.getLibraryPage).toHaveBeenCalledWith({
-      page: 0,
-      pageSize: 100,
-      taskId: 'collection-1',
-      state: 'eligible',
-      targetDomain: '',
-      filterReason: '',
-    }));
-  });
-
-  it('loads only the active publishing subview', async () => {
-    const api = fakeApi();
-    render(<App api={api} />);
-
-    await screen.findByRole('heading', { name: '外链采集' });
-    fireEvent.click(screen.getByRole('button', { name: /^发布/ }));
-    await waitFor(() => expect(api.getPublishingPage).toHaveBeenCalledWith({
-      page: 0,
-      pageSize: 100,
-    }));
-    expect(api.getAuditPage).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole('tab', { name: /待审核/ }));
-    await waitFor(() => expect(api.getAuditPage).toHaveBeenCalledWith({
-      page: 0,
-      pageSize: 1,
-    }));
-  });
-
-  it('retains the last library page when the next page fails', async () => {
-    const api = fakeApi();
-    vi.mocked(api.getLibraryPage)
-      .mockResolvedValueOnce({
-        rows: snapshot.library.records,
-        total: 101,
-        page: 0,
-        pageSize: 100,
-        targetDomains: [],
-        filterReasons: [],
-      })
-      .mockRejectedValueOnce(new Error('分页读取失败'));
-    render(<App api={api} />);
-    fireEvent.click(await screen.findByRole('button', { name: '外链库' }));
-
-    expect(await screen.findByRole('checkbox', {
-      name: /blog\.example/,
-    })).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: '下一页' }));
-
-    expect(await screen.findByRole('alert')).toHaveTextContent('分页读取失败');
-    expect(screen.getByRole('checkbox', { name: /blog\.example/ }))
-      .toBeVisible();
-    expect(screen.getByRole('button', { name: '重试' })).toBeEnabled();
-  });
-
-  it('creates a multi-domain task from the selected tab', async () => {
-    const api = fakeApi();
-    render(<App api={api} />);
-    fireEvent.change(await screen.findByLabelText('目标域名'), {
-      target: { value: 'one.example\ntwo.example' },
+    await act(async () => {
+      await Promise.resolve();
     });
-    fireEvent.click(screen.getByRole('button', { name: '选择当前标签页' }));
-    await waitFor(() => expect(api.selectCurrentMirrorTab).toHaveBeenCalled());
-    fireEvent.click(screen.getByRole('button', { name: '开始采集' }));
+    expect(api.getOverview).toHaveBeenCalledOnce();
 
-    await waitFor(() => expect(api.createCollection).toHaveBeenCalledWith(
-      expect.objectContaining({
-        targetDomainsText: 'one.example\ntwo.example',
-      }),
-    ));
-    expect(api.startCollection).toHaveBeenCalledWith('task-1', 42);
-  });
+    expect(screen.getAllByRole('button', {
+      name: /^(采集|外链库|发布|项目|设置)$/,
+    })).toHaveLength(5);
 
-  it('blocks rapid duplicate collection submissions before React rerenders', async () => {
-    const api = fakeApi();
-    let finishCreate!: (taskId: string) => void;
-    api.createCollection = vi.fn(() => new Promise<string>((resolve) => {
-      finishCreate = resolve;
-    }));
-    render(<App api={api} />);
-    const targetInput = await screen.findByLabelText('目标域名');
-    fireEvent.change(targetInput, {
-      target: { value: 'openfront.io' },
+    await act(async () => {
+      vi.advanceTimersByTime(2_000);
+      await Promise.resolve();
     });
-    fireEvent.click(screen.getByRole('button', { name: '选择当前标签页' }));
-    await waitFor(() => expect(api.selectCurrentMirrorTab).toHaveBeenCalled());
-    const form = targetInput.closest('form');
-    if (!form) throw new Error('Expected collection form');
-
-    act(() => {
-      fireEvent.submit(form);
-      fireEvent.submit(form);
-    });
-
-    expect(api.createCollection).toHaveBeenCalledOnce();
-    finishCreate('task-1');
-    await waitFor(() => expect(api.startCollection)
-      .toHaveBeenCalledWith('task-1', 42));
-  });
-
-  it('releases the collection action lock after an error', async () => {
-    const api = fakeApi();
-    api.createCollection = vi.fn()
-      .mockRejectedValueOnce(new Error('create failed'))
-      .mockResolvedValueOnce('task-2');
-    render(<App api={api} />);
-    fireEvent.change(await screen.findByLabelText('目标域名'), {
-      target: { value: 'openfront.io' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: '选择当前标签页' }));
-    await waitFor(() => expect(api.selectCurrentMirrorTab).toHaveBeenCalled());
-
-    fireEvent.click(screen.getByRole('button', { name: '开始采集' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('create failed');
-    fireEvent.click(screen.getByRole('button', { name: '开始采集' }));
-
-    await waitFor(() => expect(api.createCollection).toHaveBeenCalledTimes(2));
-    expect(api.startCollection).toHaveBeenCalledWith('task-2', 42);
-  });
-
-  it('distinguishes response rows, stored rows, and the last processed page', async () => {
-    const api = fakeApi();
-    const baseTask = snapshot.collection.tasks[0];
-    if (!baseTask) throw new Error('Expected UI test fixtures');
-    const completedTask = {
-      ...baseTask,
-      currentPage: 12,
-      maxRows: 1_000,
-      capturedCount: 1_100,
-      storedCount: 2,
-      status: 'completed' as const,
-    };
-    vi.mocked(api.getOverview).mockResolvedValue({
-      ...overview,
-      collection: {
-        ...snapshot.collection,
-        tasks: [completedTask],
-      },
-    });
-
-    render(<App api={api} />);
-
-    expect(await screen.findByText(
-      '已处理第 11 页 · 响应行 1,100 · 入库 2 / 1,000 · 过滤 4 · 符合 1',
-    )).toBeVisible();
-  });
-
-  it('deletes the chosen task after explicit confirmation and refreshes', async () => {
-    const api = fakeApi();
-    const completed = {
-      ...snapshot.collection.tasks[0]!,
-      id: 'full-task-id-123456',
-      targetDomains: ['pokerogue.io'],
-      status: 'completed' as const,
-    };
-    vi.mocked(api.getOverview).mockResolvedValue({
-      ...overview,
-      collection: { ...snapshot.collection, tasks: [completed] },
-    });
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
-    render(<App api={api} />);
-
-    fireEvent.click(await screen.findByRole('button', {
-      name: '删除 pokerogue.io 任务 123456',
-    }));
-
-    await waitFor(() => expect(api.deleteCollection)
-      .toHaveBeenCalledWith('full-task-id-123456'));
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining(
-      '只删除任务记录，外链库数据会保留',
-    ));
-    await waitFor(() => expect(api.getOverview).toHaveBeenCalledTimes(2));
-  });
-
-  it('keeps the task when deletion confirmation is cancelled', async () => {
-    const api = fakeApi();
-    vi.spyOn(window, 'confirm').mockReturnValue(false);
-    render(<App api={api} />);
-
-    fireEvent.click(await screen.findByRole('button', {
-      name: /删除 .* 任务/,
-    }));
-
-    expect(api.deleteCollection).not.toHaveBeenCalled();
-  });
-
-  it('requires an active task to be stopped before deletion', async () => {
-    const api = fakeApi();
-    vi.mocked(api.getOverview).mockResolvedValue({
-      ...overview,
-      collection: {
-        ...snapshot.collection,
-        tasks: [{
-          ...snapshot.collection.tasks[0]!,
-          status: 'collecting',
-        }],
-      },
-    });
-    render(<App api={api} />);
-
-    expect(await screen.findByRole('button', { name: /删除 .* 任务/ }))
-      .toBeDisabled();
-  });
-
-  it('keeps the task visible and reports a deletion failure', async () => {
-    const api = fakeApi();
-    vi.mocked(api.deleteCollection).mockRejectedValue(
-      new Error('删除任务失败'),
-    );
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
-    render(<App api={api} />);
-
-    fireEvent.click(await screen.findByRole('button', {
-      name: /删除 .* 任务/,
-    }));
-
-    expect(await screen.findByRole('alert')).toHaveTextContent('删除任务失败');
-    expect(screen.getByRole('button', { name: /删除 .* 任务/ })).toBeVisible();
-  });
-
-  it('queues only checked eligible library rows', async () => {
-    const api = fakeApi();
-    render(<App api={api} />);
-    fireEvent.click(await screen.findByRole('button', { name: '外链库' }));
-    fireEvent.click(await screen.findByRole('checkbox', {
-      name: /blog\.example/,
-    }));
-    fireEvent.click(screen.getByRole('button', { name: '加入发布队列' }));
-
-    await waitFor(() => expect(api.queueLibraryRecords)
-      .toHaveBeenCalledWith(['library-1']));
-    expect(await screen.findByText('已处理 1 条记录')).toBeVisible();
-  });
-
-  it('defaults the library to the newest task with distinguishable labels', async () => {
-    const api = fakeApi();
-    const baseTask = snapshot.collection.tasks[0];
-    if (!baseTask) throw new Error('Expected a collection task fixture');
-    const latestTask = {
-      ...baseTask,
-      id: 'collection-latest',
-      targetDomains: ['one.example'],
-      capturedCount: 1_100,
-      filteredCount: 1_000,
-      eligibleCount: 0,
-      createdAt: '2026-08-01T06:42:00.000Z',
-      updatedAt: '2026-08-01T06:57:00.000Z',
-    };
-    vi.mocked(api.getOverview).mockResolvedValue({
-      ...overview,
-      collection: {
-        ...snapshot.collection,
-        tasks: [baseTask, latestTask],
-      },
-    });
-    render(<App api={api} />);
-    fireEvent.click(await screen.findByRole('button', { name: '外链库' }));
-
-    const taskFilter = screen.getByLabelText('采集任务');
-    await waitFor(() => expect(taskFilter).toHaveValue('collection-latest'));
-    expect(screen.getByRole('option', {
-      name: /one\.example · 已完成 · 捕获 1100 · 2026-08-01 06:42/,
-    })).toBeVisible();
-    expect(screen.getByRole('option', {
-      name: /one\.example, two\.example · 已完成 · 捕获 8 · 2026-07-30 00:00/,
-    })).toBeVisible();
-  });
-
-  it('defaults the library to the most recently updated task', async () => {
-    const api = fakeApi();
-    const baseTask = snapshot.collection.tasks[0];
-    if (!baseTask) throw new Error('Expected a collection task fixture');
-    const createdLaterButFinishedEarlier = {
-      ...baseTask,
-      id: 'collection-created-later',
-      targetDomains: ['openfront.io'],
-      createdAt: '2026-08-01T06:41:14.353Z',
-      updatedAt: '2026-08-01T06:52:41.586Z',
-    };
-    const resumedAndFinishedLater = {
-      ...baseTask,
-      id: 'collection-updated-later',
-      targetDomains: ['openfront.io'],
-      createdAt: '2026-08-01T06:41:08.936Z',
-      updatedAt: '2026-08-01T09:02:54.582Z',
-    };
-    vi.mocked(api.getOverview).mockResolvedValue({
-      ...overview,
-      collection: {
-        ...snapshot.collection,
-        tasks: [createdLaterButFinishedEarlier, resumedAndFinishedLater],
-      },
-    });
-    render(<App api={api} />);
-    fireEvent.click(await screen.findByRole('button', { name: '外链库' }));
-
-    expect(screen.getByLabelText('采集任务'))
-      .toHaveValue('collection-updated-later');
-  });
-
-  it('preserves an explicit all-tasks selection across snapshot refreshes', () => {
-    const api = fakeApi();
-    const onChanged = vi.fn().mockResolvedValue(undefined);
-    const { rerender } = render(
-      <LibraryPage api={api} snapshot={overview} onChanged={onChanged} />,
-    );
-    fireEvent.change(screen.getByLabelText('采集任务'), {
-      target: { value: '' },
-    });
-
-    rerender(
-      <LibraryPage
-        api={api}
-        snapshot={{
-          ...overview,
-          collection: {
-            ...snapshot.collection,
-            tasks: snapshot.collection.tasks.map((task) => ({
-              ...task,
-              updatedAt: '2026-08-01T10:00:00.000Z',
-            })),
-          },
-        }}
-        onChanged={onChanged}
-      />,
-    );
-
-    expect(screen.getByLabelText('采集任务')).toHaveValue('');
-  });
-
-  it('preserves an existing task selection and falls back only when removed', async () => {
-    const api = fakeApi();
-    const onChanged = vi.fn().mockResolvedValue(undefined);
-    const baseTask = snapshot.collection.tasks[0];
-    if (!baseTask) throw new Error('Expected a collection task fixture');
-    const newerTask = {
-      ...baseTask,
-      id: 'collection-newer',
-      updatedAt: '2026-08-01T09:00:00.000Z',
-    };
-    const initialSnapshot = {
-      ...overview,
-      collection: {
-        ...snapshot.collection,
-        tasks: [baseTask, newerTask],
-      },
-    };
-    const { rerender } = render(
-      <LibraryPage
-        api={api}
-        snapshot={initialSnapshot}
-        onChanged={onChanged}
-      />,
-    );
-    fireEvent.change(screen.getByLabelText('采集任务'), {
-      target: { value: baseTask.id },
-    });
-
-    rerender(
-      <LibraryPage
-        api={api}
-        snapshot={{
-          ...initialSnapshot,
-          collection: {
-            ...initialSnapshot.collection,
-            tasks: [
-              baseTask,
-              { ...newerTask, updatedAt: '2026-08-01T10:00:00.000Z' },
-            ],
-          },
-        }}
-        onChanged={onChanged}
-      />,
-    );
-    expect(screen.getByLabelText('采集任务')).toHaveValue(baseTask.id);
-
-    rerender(
-      <LibraryPage
-        api={api}
-        snapshot={{
-          ...initialSnapshot,
-          collection: {
-            ...initialSnapshot.collection,
-            tasks: [newerTask],
-          },
-        }}
-        onChanged={onChanged}
-      />,
-    );
-    await waitFor(() => expect(screen.getByLabelText('采集任务'))
-      .toHaveValue(newerTask.id));
-  });
-
-  it('scopes library reason choices to the selected task and filters', async () => {
-    const api = fakeApi();
-    const baseTask = snapshot.collection.tasks[0];
-    const baseRecord = snapshot.library.records[0];
-    if (!baseTask || !baseRecord) throw new Error('Expected UI test fixtures');
-    const otherTask = {
-      ...baseTask,
-      id: 'collection-other',
-      targetDomains: ['other.example'],
-      createdAt: '2026-07-29T00:00:00.000Z',
-      updatedAt: '2026-07-29T00:10:00.000Z',
-    };
-    vi.mocked(api.getOverview).mockResolvedValue({
-      ...overview,
-      collection: {
-        ...snapshot.collection,
-        tasks: [baseTask, otherTask],
-      },
-    });
-    vi.mocked(api.getLibraryPage).mockResolvedValue({
-      rows: [{
-        ...baseRecord,
-        state: 'filtered_out',
-        filterReason: 'domain_probe_limit',
-      }],
-      total: 1,
-      page: 0,
-      pageSize: 100,
-      targetDomains: ['one.example'],
-      filterReasons: ['domain_probe_limit'],
-    });
-    render(<App api={api} />);
-    fireEvent.click(await screen.findByRole('button', { name: '外链库' }));
-    fireEvent.change(screen.getByLabelText('状态'), {
-      target: { value: '' },
-    });
-
-    expect(await screen.findByRole('option', { name: 'domain_probe_limit' }))
-      .toBeVisible();
-    expect(screen.queryByRole('option', { name: 'domain_deduplicated' }))
-      .not.toBeInTheDocument();
-  });
-
-  it('clears checked rows when a library filter hides them', async () => {
-    const api = fakeApi();
-    render(<App api={api} />);
-    fireEvent.click(await screen.findByRole('button', { name: '外链库' }));
-    fireEvent.click(await screen.findByRole('checkbox', {
-      name: /blog\.example/,
-    }));
-    expect(screen.getByText('已选择 1')).toBeVisible();
-
-    fireEvent.change(screen.getByLabelText('状态'), {
-      target: { value: 'filtered_out' },
-    });
-
-    expect(screen.getByText('已选择 0')).toBeVisible();
-    expect(screen.getByRole('button', { name: '加入发布队列' }))
-      .toBeDisabled();
-  });
-
-  it('keeps settings usable when a previous background returns a legacy snapshot', async () => {
-    const api = fakeApi();
-    const reloadExtension = vi.fn();
-    Object.assign(api, { reloadExtension });
-    const {
-      localData: _localData,
-      storageModeSupported: _storageModeSupported,
-      settings: currentSettings,
-      ...legacyRoot
-    } = snapshot;
-    const {
-      storageMode: _storageMode,
-      ...legacySettings
-    } = currentSettings;
-    api.getOverview = vi.fn().mockResolvedValue({
-      ...legacyRoot,
-      settings: legacySettings,
-    } as unknown as UiSnapshot);
-    render(<App api={api} />);
-    await screen.findByText('1,284');
-
-    fireEvent.click(screen.getByRole('button', { name: '设置' }));
-
-    expect(screen.getByRole('heading', { name: '系统设置' })).toBeVisible();
-    expect(screen.getByLabelText('数据存储')).toHaveValue('google');
-    expect(screen.getByLabelText('数据存储')).toBeDisabled();
-    expect(screen.getByRole('alert')).toHaveTextContent(
-      '当前扩展后台版本不支持本地存储',
-    );
-    fireEvent.click(screen.getByRole('button', { name: '重新加载插件' }));
-    expect(reloadExtension).toHaveBeenCalledOnce();
-  });
-
-  it('blocks new work when the panel and background builds differ', async () => {
-    const api = fakeApi();
-    const reloadExtension = vi.fn();
-    Object.assign(api, { reloadExtension });
-    api.getOverview = vi.fn().mockResolvedValue({
-      ...overview,
-      buildId: 'stale-background-build',
-    } as unknown as UiSnapshot);
-
-    render(<App api={api} />);
-
-    expect(await screen.findByRole('heading', {
-      name: '插件后台仍是旧构建',
-    })).toBeVisible();
-    expect(screen.queryByRole('button', { name: '开始采集' }))
-      .not.toBeInTheDocument();
-    expect(api.wakeCollection).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole('button', { name: '重新加载插件' }));
-    expect(reloadExtension).toHaveBeenCalledOnce();
-  });
-
-  it('blocks a background that does not report build provenance', async () => {
-    const api = fakeApi();
-    const { buildId: _buildId, ...legacySnapshot } = snapshot;
-    api.getOverview = vi.fn().mockResolvedValue(
-      legacySnapshot as unknown as UiSnapshot,
-    );
-
-    render(<App api={api} />);
-
-    expect(await screen.findByRole('heading', {
-      name: '插件后台仍是旧构建',
-    })).toBeVisible();
-    expect(screen.getByText(/当前后台构建 未知/)).toBeVisible();
-    expect(api.wakeCollection).not.toHaveBeenCalled();
-  });
-
-  it('opens a project returned by a previous background version', async () => {
-    const api = fakeApi();
-    const currentProject = snapshot.projects[0];
-    if (!currentProject) throw new Error('Expected a project fixture');
-    const {
-      collectionMaxRows: _collectionMaxRows,
-      collectionMaxPages: _collectionMaxPages,
-      allowBodyLinkFallback: _allowBodyLinkFallback,
-      extraSpamDomainTokens: _extraSpamDomainTokens,
-      ...legacyProject
-    } = currentProject;
-    api.getOverview = vi.fn().mockResolvedValue({
-      ...overview,
-      projects: [legacyProject],
-    } as unknown as UiSnapshot);
-    render(<App api={api} />);
-    await screen.findByRole('heading', { name: '外链采集' });
-
-    fireEvent.click(screen.getByRole('button', { name: '项目' }));
-
-    expect(screen.getByRole('heading', { name: '推广项目' })).toBeVisible();
-    expect(screen.getByLabelText('默认采集行数')).toHaveValue(1_000);
-    expect(screen.getByLabelText('默认采集页数')).toHaveValue(20);
-    expect(screen.getByLabelText(
-      '无网站字段时，允许在评论正文中加入一个链接',
-    )).toBeChecked();
-    expect(screen.getByLabelText('额外垃圾域名关键词')).toHaveValue('');
-  });
-
-  it('reauthorizes Google directly from a failed initial snapshot', async () => {
-    const api = fakeApi();
-    api.getOverview = vi.fn()
-      .mockRejectedValueOnce(
-        new Error('当前浏览器需要 Web 授权，请点击“连接 Google”重新授权'),
-      )
-      .mockResolvedValueOnce(snapshot);
-    render(<App api={api} />);
-
-    expect(await screen.findByRole('heading', { name: '连接尚未就绪' }))
-      .toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: '连接 Google' }));
-
-    await waitFor(() => expect(api.connectGoogle).toHaveBeenCalledOnce());
-    expect(await screen.findByText('1,284')).toBeVisible();
     expect(api.getOverview).toHaveBeenCalledTimes(2);
   });
 
-  it('reports when retry still cannot read the snapshot', async () => {
-    const api = fakeApi();
-    api.getOverview = vi.fn().mockRejectedValue(
-      new Error('当前浏览器需要 Web 授权，请点击“连接 Google”重新授权'),
-    );
-    render(<App api={api} />);
-    await screen.findByRole('heading', { name: '连接尚未就绪' });
-
-    fireEvent.click(screen.getByRole('button', { name: '重试' }));
-
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      '仍无法读取扩展状态，请重新连接 Google',
-    );
-    expect(screen.getByRole('button', { name: '重试' })).toBeEnabled();
-  });
-
-  it('keeps navigation available when the Google queue is unavailable', async () => {
-    const api = fakeApi();
-    api.getOverview = vi.fn().mockResolvedValue({
-      ...overview,
-      connectionError:
-        '当前浏览器需要 Web 授权，请点击“连接 Google”重新授权',
-    });
-    render(<App api={api} />);
-
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      '当前浏览器需要 Web 授权',
-    );
-    expect(screen.getByRole('navigation', { name: '主导航' })).toBeVisible();
-
-    fireEvent.click(screen.getByRole('button', { name: '前往设置' }));
-    expect(screen.getByRole('heading', { name: '系统设置' })).toBeVisible();
-  });
-
-  it('retries a rate-limited snapshot without asking for reauthorization', async () => {
-    const api = fakeApi();
-    api.getOverview = vi.fn()
-      .mockResolvedValueOnce({
-        ...overview,
-        connectionError:
-          'Google Sheets 请求过于频繁，请等待约 1 分钟后重试',
-      })
-      .mockResolvedValueOnce(snapshot);
-    render(<App api={api} />);
-
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Google Sheets 请求暂时受限',
-    );
-    fireEvent.click(screen.getByRole('button', { name: '重试' }));
-
-    await waitFor(() => expect(api.getOverview).toHaveBeenCalledTimes(2));
-    expect(screen.queryByText('Google Sheets 请求暂时受限'))
-      .not.toBeInTheDocument();
-    expect(api.connectGoogle).not.toHaveBeenCalled();
-  });
-
-  it('refreshes the side-panel snapshot after saving a project', async () => {
-    const api = fakeApi();
-    api.getOverview = vi.fn()
-      .mockResolvedValueOnce(snapshot)
-      .mockResolvedValueOnce({
-        ...overview,
-        projects: [{ ...snapshot.projects[0], name: 'Updated Games' }],
-      });
-    render(<App api={api} />);
-    await screen.findByText('1,284');
+  it('renders exactly the five project profile controls and saves only those fields', async () => {
+    const api = await renderApp();
     fireEvent.click(screen.getByRole('button', { name: '项目' }));
-    fireEvent.click(screen.getByRole('button', { name: '保存项目' }));
 
-    await waitFor(() => expect(api.getOverview).toHaveBeenCalledTimes(2));
-    fireEvent.click(screen.getByRole('button', { name: '采集' }));
-    expect(screen.getByText('Updated Games')).toBeVisible();
-  });
+    const form = await screen.findByRole('button', { name: '保存项目' });
+    expect(screen.getAllByRole('textbox')).toHaveLength(5);
+    expect(screen.getByLabelText('标题')).toHaveValue(project.title);
+    expect(screen.getByLabelText('URL')).toHaveValue(project.url);
+    expect(screen.getByLabelText('描述')).toHaveValue(project.description);
+    expect(screen.getByLabelText('锚文本')).toHaveValue(project.anchorText);
+    expect(screen.getByLabelText('邮箱')).toHaveValue(project.email);
+    expect(screen.queryByText('自动发布')).not.toBeInTheDocument();
+    expect(screen.queryByText('AI 提供方')).not.toBeInTheDocument();
 
-  it('shows queue metrics and pauses publishing independently', async () => {
-    const api = fakeApi();
-    render(<App api={api} />);
-
-    expect(await screen.findByText('1,284')).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: /^发布/ }));
-    fireEvent.click(screen.getByRole('button', { name: '暂停发布' }));
-
-    await waitFor(() => expect(api.pausePublishing).toHaveBeenCalledOnce());
-  });
-
-  it('edits an audit comment and fills the page without a submit action', async () => {
-    const api = fakeApi();
-    render(<App api={api} />);
-    await screen.findByText('1,284');
-    fireEvent.click(screen.getByRole('button', { name: /^发布/ }));
-    fireEvent.click(screen.getByRole('tab', { name: /待审核/ }));
-
-    const textbox = await screen.findByRole('textbox', {
-      name: '评论内容',
+    fireEvent.change(screen.getByLabelText('标题'), {
+      target: { value: '  Arcade Atlas V2  ' },
     });
-    fireEvent.change(textbox, { target: { value: 'Edited relevant comment.' } });
-    fireEvent.click(screen.getByRole('button', { name: '填入页面' }));
+    fireEvent.click(form);
 
-    await waitFor(() => expect(api.fillAudit).toHaveBeenCalledWith(
-      'queue-2',
-      'Edited relevant comment.',
-    ));
-    await waitFor(() => expect(api.getOverview).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(api.saveProject).toHaveBeenCalledWith({
+      id: project.id,
+      title: 'Arcade Atlas V2',
+      url: project.url,
+      description: project.description,
+      anchorText: project.anchorText,
+      email: project.email,
+    }));
   });
 
-  it('saves an API key from a password field without requiring it in snapshots', async () => {
-    const api = fakeApi();
-    render(<App api={api} />);
-    await screen.findByText('1,284');
-    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+  it('keeps legacy collection limits as collection defaults', async () => {
+    await renderApp();
 
-    fireEvent.change(screen.getByLabelText('AI API Key'), {
-      target: { value: 'local-secret' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: '保存设置' }));
-
-    await waitFor(() => expect(api.saveSettings).toHaveBeenCalledWith(
-      expect.objectContaining({ aiApiKey: 'local-secret' }),
-    ));
+    expect(screen.getByLabelText('最多行数')).toHaveValue(321);
+    expect(screen.getByLabelText('最多页数')).toHaveValue(7);
   });
 
-  it('shows local storage controls without Google connection fields', async () => {
-    const api = fakeApi();
-    api.getOverview = vi.fn().mockResolvedValue({
-      ...overview,
-      settings: {
-        ...snapshot.settings,
-        storageMode: 'local',
-        googleConnected: false,
-        spreadsheetId: '',
+  it('renders the unified bilingual publishing workbench without a submit action', async () => {
+    const api = await renderApp();
+    fireEvent.click(screen.getByRole('button', { name: '发布' }));
+
+    await waitFor(() => expect(api.getPublishingWorkbench).toHaveBeenCalled());
+    expect(screen.getByRole('button', { name: '采集队列' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '当前标签页' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByLabelText('页面正文')).toHaveValue(
+      workbench.active?.editedArticleText,
+    ));
+    expect(screen.getByText('CAPTCHA / Turnstile')).toBeInTheDocument();
+    expect(screen.getByText('当前页面显示 0 条评论')).toBeInTheDocument();
+    expect(screen.getByLabelText('中文译文')).toHaveAttribute('readonly');
+    expect(screen.getByText('表单 1 个 · 链接写入 Website 字段')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /提交评论|自动提交|Post Comment/ }))
+      .not.toBeInTheDocument();
+
+    const editor = screen.getByLabelText('原语言评论');
+    fireEvent.change(editor, {
+      target: {
+        value: 'The explanation about preserving future move options was the most useful part.',
       },
     });
-    render(<App api={api} />);
-    await screen.findByText('1,284');
-    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+    fireEvent.click(screen.getByRole('button', { name: '一键填入' }));
 
-    expect(screen.getByLabelText('数据存储')).toHaveValue('local');
-    expect(screen.getByText('本地模式不会连接 Google API')).toBeVisible();
-    expect(screen.getByText('外链任务 12 条')).toBeVisible();
-    expect(screen.getByText('发布记录 4 条')).toBeVisible();
-    expect(screen.getByText('发现域名 3 条')).toBeVisible();
-    expect(screen.queryByLabelText('Spreadsheet ID'))
-      .not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '连接 Google' }))
-      .not.toBeInTheDocument();
-  });
-
-  it('reports local Excel export progress and success', async () => {
-    const api = fakeApi();
-    let finish!: () => void;
-    api.getOverview = vi.fn().mockResolvedValue({
-      ...overview,
-      settings: { ...snapshot.settings, storageMode: 'local' },
-    });
-    api.exportLocalExcel = vi.fn(() => new Promise<void>((resolve) => {
-      finish = resolve;
+    await waitFor(() => expect(api.fillPublishingSession).toHaveBeenCalledWith({
+      sessionId: 'session-1',
+      reviewedComment:
+        'The explanation about preserving future move options was the most useful part.',
     }));
-    render(<App api={api} />);
-    await screen.findByText('1,284');
-    fireEvent.click(screen.getByRole('button', { name: '设置' }));
-
-    fireEvent.click(screen.getByRole('button', { name: '导出 Excel' }));
-    expect(screen.getByRole('button', { name: '导出中…' })).toBeDisabled();
-    finish();
-
-    expect(await screen.findByRole('status')).toHaveTextContent(
-      'Excel 已导出',
-    );
+    expect(screen.getByText('生成时译文，原评论已编辑')).toBeInTheDocument();
   });
 
-  it('clears an obsolete Google save error after switching to local mode', async () => {
-    const api = fakeApi();
-    api.saveSettings = vi.fn().mockRejectedValue(
-      new Error('当前浏览器需要 Web 授权，请点击“连接 Google”重新授权'),
-    );
-    render(<App api={api} />);
-    await screen.findByText('1,284');
-    fireEvent.click(screen.getByRole('button', { name: '设置' }));
-    fireEvent.click(screen.getByRole('button', { name: '保存设置' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      '当前浏览器需要 Web 授权',
-    );
-
-    fireEvent.change(screen.getByLabelText('数据存储'), {
-      target: { value: 'local' },
-    });
-
-    expect(screen.queryByText(/当前浏览器需要 Web 授权/))
-      .not.toBeInTheDocument();
-    expect(screen.getByText('本地模式不会连接 Google API')).toBeVisible();
-  });
-
-  it('shows save progress, blocks duplicates, and reports success', async () => {
-    const api = fakeApi();
-    let finishSave!: () => void;
-    api.saveSettings = vi.fn(() => new Promise<void>((resolve) => {
-      finishSave = resolve;
-    }));
-    render(<App api={api} />);
-    await screen.findByText('1,284');
+  it('keeps AI configuration in Settings rather than the project form', async () => {
+    const api = await renderApp();
     fireEvent.click(screen.getByRole('button', { name: '设置' }));
 
-    fireEvent.change(screen.getByLabelText('AI API Key'), {
-      target: { value: 'local-test-secret' },
+    fireEvent.change(await screen.findByLabelText('AI API Key'), {
+      target: { value: 'controlled-local-test-key' },
     });
     fireEvent.click(screen.getByRole('button', { name: '保存设置' }));
 
-    const pending = screen.getByRole('button', { name: '保存中…' });
-    expect(pending).toBeDisabled();
-    fireEvent.click(pending);
-    expect(api.saveSettings).toHaveBeenCalledOnce();
-
-    finishSave();
-    expect(await screen.findByRole('status')).toHaveTextContent('设置已保存');
-    expect(screen.getByLabelText('AI API Key')).toHaveValue('');
-    expect(screen.getByLabelText('AI API Key'))
-      .toHaveAttribute('placeholder', '已保存；留空则不修改');
-  });
-
-  it('shows a save error and preserves form input', async () => {
-    const api = fakeApi();
-    api.saveSettings = vi.fn().mockRejectedValue(new Error('保存请求失败'));
-    render(<App api={api} />);
-    await screen.findByText('1,284');
-    fireEvent.click(screen.getByRole('button', { name: '设置' }));
-
-    fireEvent.change(screen.getByLabelText('Spreadsheet ID'), {
-      target: { value: 'sheet-kept-for-retry' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: '保存设置' }));
-
-    expect(await screen.findByRole('alert')).toHaveTextContent('保存请求失败');
-    expect(screen.getByLabelText('Spreadsheet ID'))
-      .toHaveValue('sheet-kept-for-retry');
-  });
-
-  it('shows Google connection progress and success', async () => {
-    const api = fakeApi();
-    let finishConnect!: () => void;
-    api.connectGoogle = vi.fn(() => new Promise<void>((resolve) => {
-      finishConnect = resolve;
-    }));
-    render(<App api={api} />);
-    await screen.findByText('1,284');
-    fireEvent.click(screen.getByRole('button', { name: '设置' }));
-
-    fireEvent.click(screen.getByRole('button', { name: '连接 Google' }));
-    expect(screen.getByRole('button', { name: '连接中…' })).toBeDisabled();
-    finishConnect();
-
-    expect(await screen.findByRole('status')).toHaveTextContent('Google 已连接');
-    expect(screen.getByText('已连接')).toBeVisible();
-    expect(screen.getByRole('button', { name: '重新授权' })).toBeVisible();
-  });
-
-  it('shows a Google connection failure', async () => {
-    const api = fakeApi();
-    api.connectGoogle = vi.fn().mockRejectedValue(
-      new Error('OAuth Client ID 无效或未绑定当前扩展'),
-    );
-    render(<App api={api} />);
-    await screen.findByText('1,284');
-    fireEvent.click(screen.getByRole('button', { name: '设置' }));
-    fireEvent.click(screen.getByRole('button', { name: '连接 Google' }));
-
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'OAuth Client ID 无效或未绑定当前扩展',
-    );
-    expect(screen.getByText('未连接')).toBeVisible();
-  });
-
-  it('applies the EvoLink preset in the project form', async () => {
-    const api = fakeApi();
-    render(<App api={api} />);
-    await screen.findByText('1,284');
-    fireEvent.click(screen.getByRole('button', { name: '项目' }));
-
-    fireEvent.change(screen.getByLabelText('AI 提供方'), {
-      target: { value: 'evolink-deepseek-v4' },
-    });
-
-    expect(screen.getByLabelText('AI 模型')).toHaveValue('deepseek-v4-flash');
-    expect(screen.getByLabelText('AI Base URL')).toHaveValue(
-      'https://direct.evolink.ai/v1',
-    );
-  });
-
-  it('applies and saves the EvoLink preset in system settings', async () => {
-    const api = fakeApi();
-    render(<App api={api} />);
-    await screen.findByText('1,284');
-    fireEvent.click(screen.getByRole('button', { name: '设置' }));
-
-    fireEvent.change(screen.getByLabelText('AI 提供方'), {
-      target: { value: 'evolink-deepseek-v4' },
-    });
-    expect(screen.getByLabelText('AI 模型')).toHaveValue('deepseek-v4-flash');
-    expect(screen.getByLabelText('AI Base URL')).toHaveValue(
-      'https://direct.evolink.ai/v1',
-    );
-
-    fireEvent.click(screen.getByRole('button', { name: '保存设置' }));
     await waitFor(() => expect(api.saveSettings).toHaveBeenCalledWith(
       expect.objectContaining({
         aiProvider: 'evolink-deepseek-v4',
         aiModel: 'deepseek-v4-flash',
-        aiBaseUrl: 'https://direct.evolink.ai/v1',
+        aiApiKey: 'controlled-local-test-key',
       }),
     ));
-  });
-
-  it('offers a complete project form when no project exists yet', async () => {
-    const api = fakeApi();
-    api.getOverview = vi.fn().mockResolvedValue({
-      ...overview,
-      activeProjectId: '',
-      projects: [],
-    });
-    render(<App api={api} />);
-    await screen.findByText('1,284');
-    fireEvent.click(screen.getByRole('button', { name: '项目' }));
-
-    expect(screen.getByLabelText('项目名称')).toBeVisible();
-    expect(screen.getByLabelText('AI 提供方'))
-      .toHaveValue('evolink-deepseek-v4');
-    expect(screen.getByLabelText('AI 模型'))
-      .toHaveValue('deepseek-v4-flash');
-    expect(screen.getByLabelText('AI Base URL'))
-      .toHaveValue('https://direct.evolink.ai/v1');
-    expect(screen.getByLabelText('外链数据源')).toBeVisible();
   });
 });

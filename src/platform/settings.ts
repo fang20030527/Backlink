@@ -1,8 +1,15 @@
 import { z } from 'zod';
-import { EVOLINK_DEEPSEEK_V4_PRESET } from '../ai/providers';
-import type { ProjectConfig } from '../core/models';
+import { EVOLINK_DEEPSEEK_V4_PRESET, type AiProvider } from '../ai/providers';
+import {
+  ProjectProfileRepository,
+} from '../projects/repository';
+import type {
+  ProjectProfile,
+  ProjectProfileInput,
+  ProjectRecord,
+} from '../projects/profile';
+import type { StorageAreaLike } from './storage-area';
 
-const PROJECTS_KEY = 'projects';
 const APP_SETTINGS_KEY = 'appSettings';
 
 export type StorageMode = 'google' | 'local';
@@ -13,7 +20,7 @@ export interface AppSettings {
   activeProjectId: string;
   collectionRunning: boolean;
   publishingRunning: boolean;
-  aiProvider: ProjectConfig['aiProvider'];
+  aiProvider: AiProvider;
   aiModel: string;
   aiBaseUrl: string;
   aiApiKey: string;
@@ -56,59 +63,33 @@ const appSettingsSchema: z.ZodType<AppSettings> = z.object({
   googleConnected: z.boolean(),
 });
 
-export interface StorageAreaLike {
-  get(key: string): Promise<Record<string, unknown>>;
-  set(items: Record<string, unknown>): Promise<void>;
-}
-
-export const projectConfigSchema = z.object({
-  id: z.string().min(1),
-  name: z.string().min(1),
-  siteUrl: z.string().url(),
-  siteDescription: z.string(),
-  keywords: z.array(z.string().min(1)),
-  language: z.string().min(2),
-  authorName: z.string().min(1),
-  authorEmail: z.string().email(),
-  commentStyle: z.string(),
-  aiProvider: z.enum([
-    'gemini',
-    'openai-compatible',
-    'evolink-deepseek-v4',
-  ]),
-  model: z.string().min(1),
-  apiBaseUrl: z.string().url(),
-  publishMode: z.enum(['manual', 'automatic']),
-  allowlistedDomains: z.array(z.string().min(1)),
-  discoveryProvider: z.enum(['ahrefs', 'semrush']),
-  perDomainDelayMs: z.number().int().nonnegative(),
-  globalDelayMs: z.number().int().nonnegative(),
-  collectionMaxRows: z.number().int().positive().default(1_000),
-  collectionMaxPages: z.number().int().positive().default(20),
-  allowBodyLinkFallback: z.boolean().default(true),
-  extraSpamDomainTokens: z.array(z.string().min(1)).default([]),
-});
+export type { StorageAreaLike } from './storage-area';
 
 export class SettingsStore {
-  constructor(private readonly area: StorageAreaLike) {}
+  readonly profiles: ProjectProfileRepository;
 
-  async getProjects(): Promise<ProjectConfig[]> {
-    const result = await this.area.get(PROJECTS_KEY);
-    return z.array(projectConfigSchema).parse(result[PROJECTS_KEY] ?? []);
+  constructor(private readonly area: StorageAreaLike) {
+    this.profiles = new ProjectProfileRepository(area);
   }
 
-  async saveProject(project: ProjectConfig): Promise<void> {
-    const validated = projectConfigSchema.parse(project);
-    const projects = await this.getProjects();
-    const next = [
-      ...projects.filter((item) => item.id !== validated.id),
-      validated,
-    ];
-    await this.area.set({ [PROJECTS_KEY]: next });
+  async getProjectRecords(): Promise<ProjectRecord[]> {
+    return this.profiles.getAll();
   }
 
-  async getProject(id: string): Promise<ProjectConfig | undefined> {
-    return (await this.getProjects()).find((project) => project.id === id);
+  async getProjects(): Promise<ProjectProfile[]> {
+    return (await this.profiles.getAll()).map(({ profile }) => profile);
+  }
+
+  async saveProject(project: ProjectProfileInput): Promise<ProjectProfile> {
+    return this.profiles.save(project);
+  }
+
+  async getProjectRecord(id: string): Promise<ProjectRecord | undefined> {
+    return this.profiles.get(id);
+  }
+
+  async getProject(id: string): Promise<ProjectProfile | undefined> {
+    return (await this.profiles.get(id))?.profile;
   }
 
   async getAppSettings(): Promise<AppSettings> {

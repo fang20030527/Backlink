@@ -3,7 +3,7 @@ import type { QueueStatus } from '../core/models';
 const TRANSITIONS: Readonly<Record<QueueStatus, readonly QueueStatus[]>> = {
   pending: ['claimed'],
   claimed: ['processing', 'pending'],
-  processing: ['filled', 'submitting', 'skipped', 'failed'],
+  processing: ['pending', 'filled', 'skipped', 'failed'],
   filled: [
     'published',
     'pending_moderation',
@@ -12,13 +12,9 @@ const TRANSITIONS: Readonly<Record<QueueStatus, readonly QueueStatus[]>> = {
     'skipped',
     'failed',
   ],
-  submitting: [
-    'published',
-    'pending_moderation',
-    'comment_published_link_removed',
-    'submission_unknown',
-    'failed',
-  ],
+  // Historical rows remain readable and can only be closed as unknown or
+  // failed. V2 contains no transition into this state.
+  submitting: ['submission_unknown', 'failed'],
   published: [],
   pending_moderation: [],
   comment_published_link_removed: [],

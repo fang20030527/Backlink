@@ -1,13 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
-import type {
-  BacklinkQueueRow,
-  ProjectConfig,
-} from '../../src/core/models';
+import type { BacklinkQueueRow } from '../../src/core/models';
 import {
   SettingsStore,
   type StorageAreaLike,
 } from '../../src/platform/settings';
 import { UiController } from '../../src/platform/ui-controller';
+import { profileDigest } from '../../src/projects/profile';
+import type { AuditRecordV2 } from '../../src/workflow/audits';
 
 class MemoryStorageArea implements StorageAreaLike {
   readonly values: Record<string, unknown> = {};
@@ -21,28 +20,13 @@ class MemoryStorageArea implements StorageAreaLike {
   }
 }
 
-const project: ProjectConfig = {
+const project = {
   id: 'project-1',
-  name: 'Arcade Games',
-  siteUrl: 'https://games.example/',
-  siteDescription: 'Browser puzzle games',
-  keywords: ['puzzle'],
-  language: 'en',
-  authorName: 'Alex',
-  authorEmail: 'alex@example.com',
-  commentStyle: 'Helpful',
-  aiProvider: 'gemini',
-  model: 'gemini-test',
-  apiBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
-  publishMode: 'manual',
-  allowlistedDomains: [],
-  discoveryProvider: 'ahrefs',
-  collectionMaxRows: 1_000,
-  collectionMaxPages: 20,
-  allowBodyLinkFallback: true,
-  extraSpamDomainTokens: [],
-  perDomainDelayMs: 60_000,
-  globalDelayMs: 10_000,
+  title: 'Arcade Games',
+  url: 'https://games.example/',
+  description: 'Browser puzzle games',
+  anchorText: 'browser puzzle games',
+  email: 'alex@example.com',
 };
 
 const pendingRow: BacklinkQueueRow = {
@@ -77,520 +61,334 @@ function emptyLocalDatabase() {
   };
 }
 
-describe('UI settings boundary', () => {
-  it('routes collection and publishing actions to narrow controllers', async () => {
-    const createCollection = vi.fn().mockResolvedValue('task-1');
-    const queueLibraryRecords = vi.fn().mockResolvedValue(1);
-    const controller = new UiController({
-      auth: {} as never,
-      api: {} as never,
-      settings: new SettingsStore(new MemoryStorageArea()),
-      audits: {} as never,
-      candidate: {} as never,
-      workflow: {} as never,
-      diagnostics: {} as never,
-      localDatabase: emptyLocalDatabase(),
-      collection: { createCollection } as never,
-      publishing: { queueLibraryRecords } as never,
+function controller(options: Partial<ConstructorParameters<typeof UiController>[0]> = {}) {
+  return new UiController({
+    auth: {} as never,
+    api: {} as never,
+    settings: new SettingsStore(new MemoryStorageArea()),
+    audits: {
+      list: vi.fn().mockResolvedValue([]),
+      get: vi.fn(),
+    } as never,
+    candidate: {} as never,
+    workflow: {
+      queueRows: vi.fn().mockResolvedValue([]),
+    } as never,
+    diagnostics: { list: vi.fn().mockResolvedValue([]) } as never,
+    localDatabase: emptyLocalDatabase(),
+    ...options,
+  });
+}
+
+async function auditFor(settings: SettingsStore): Promise<AuditRecordV2> {
+  const record = await settings.getProjectRecord(project.id);
+  if (!record) throw new Error('missing test project');
+  return {
+    schemaVersion: 2,
+    id: 'audit-1',
+    projectId: project.id,
+    storeRef: { mode: 'local' },
+    profileRevision: record.profile.profileRevision,
+    profileDigest: await profileDigest(record.profile),
+    requestedUrl: 'https://blog.example/post/',
+    finalUrl: 'https://blog.example/post/?view=full',
+    origin: 'https://blog.example',
+    tabId: 42,
+    pageInstanceToken: 'document-token',
+    articleTitle: 'Planning Better Puzzle Moves',
+    language: 'en',
+    languageConfidence: 1,
+    excerpt: 'Looking two moves ahead preserves useful options.',
+    articleFingerprint: 'article-fingerprint',
+    form: {
+      adapter: 'wordpress',
+      confidence: 1,
+      actionUrl: 'https://blog.example/wp-comments-post.php',
+      method: 'post',
+      selectors: {
+        author: '#author',
+        email: '#email',
+        website: '#url',
+        comment: '#comment',
+      },
+    },
+    formFingerprint: 'form-fingerprint',
+    linkPlacement: 'website_field',
+    commentBody: 'The distinction between immediate value and future options is especially useful.',
+    qualityCodes: ['page_language', 'link_free', 'page_specific'],
+    createdAt: '2026-08-02T00:00:00.000Z',
+    updatedAt: '2026-08-02T00:00:00.000Z',
+  };
+}
+
+describe('UiController bounded V2 boundary', () => {
+  it('validates and dispatches publishing workbench actions', async () => {
+    const workbench = {
+      snapshot: vi.fn().mockResolvedValue({ active: null }),
+      nextQueueTarget: vi.fn().mockResolvedValue({
+        url: 'https://publisher.example/post/',
+      }),
+      prepareNextQueue: vi.fn().mockResolvedValue({ active: null }),
+      extractCurrentTab: vi.fn().mockResolvedValue({ active: null }),
+      saveDraft: vi.fn().mockResolvedValue({ active: null }),
+      generate: vi.fn().mockResolvedValue({ active: null }),
+      fill: vi.fn().mockResolvedValue({ active: null }),
+      skip: vi.fn().mockResolvedValue({ active: null }),
+      activate: vi.fn().mockResolvedValue({ active: null }),
+    };
+    const instance = controller({ publishingWorkbench: workbench as never });
+
+    await instance.dispatch('getPublishingWorkbench');
+    await instance.dispatch('getNextPublishingQueueTarget');
+    await instance.dispatch('prepareNextPublishingQueue');
+    await instance.dispatch('extractCurrentPublishingTab', { tabId: 42 });
+    await instance.dispatch('savePublishingDraft', {
+      sessionId: 'session-1',
+      articleText: 'Edited text.',
+      projectId: 'project-1',
+      embedBodyLink: false,
+    });
+    await instance.dispatch('generatePublishingComment', {
+      sessionId: 'session-1',
+    });
+    await instance.dispatch('fillPublishingSession', {
+      sessionId: 'session-1',
+      reviewedComment: 'Reviewed comment.',
+    });
+    await instance.dispatch('skipPublishingSession', {
+      sessionId: 'session-1',
+    });
+    await instance.dispatch('activatePublishingSession', {
+      sessionId: 'session-1',
     });
 
-    await expect(controller.dispatch('createCollection', {
+    expect(workbench.extractCurrentTab).toHaveBeenCalledWith(42);
+    expect(workbench.saveDraft).toHaveBeenCalledWith({
+      sessionId: 'session-1',
+      articleText: 'Edited text.',
       projectId: 'project-1',
+      embedBodyLink: false,
+    });
+    expect(workbench.fill).toHaveBeenCalledWith({
+      sessionId: 'session-1',
+      reviewedComment: 'Reviewed comment.',
+    });
+    await expect(instance.dispatch('savePublishingDraft', {
+      sessionId: 'session-1',
+      articleText: 'Edited text.',
+      projectId: 'project-1',
+      embedBodyLink: 'yes',
+    })).rejects.toThrow('Invalid publishing draft');
+  });
+
+  it('routes collection, queue and bounded page actions without getSnapshot', async () => {
+    const createCollection = vi.fn().mockResolvedValue('task-1');
+    const queueLibraryRecords = vi.fn().mockResolvedValue(1);
+    const publishingPage = vi.fn().mockResolvedValue({
+      rows: [pendingRow], total: 1, page: 0, pageSize: 100,
+    });
+    const instance = controller({
+      collection: {
+        createCollection,
+        libraryPage: vi.fn().mockResolvedValue({
+          rows: [], total: 0, page: 0, pageSize: 100,
+          targetDomains: [], filterReasons: [],
+        }),
+      } as never,
+      publishing: {
+        queueLibraryRecords,
+        page: publishingPage,
+      } as never,
+    });
+
+    await expect(instance.dispatch('createCollection', {
+      projectId: project.id,
       targetDomainsText: 'one.example',
       maxRows: 100,
       maxPages: 5,
     })).resolves.toBe('task-1');
-    await expect(controller.dispatch('queueLibraryRecords', {
-      ids: ['library-1'],
-    })).resolves.toBe(1);
-
-    expect(createCollection).toHaveBeenCalledOnce();
-    expect(queueLibraryRecords).toHaveBeenCalledWith(['library-1']);
+    await expect(instance.dispatch('queueLibraryRecords', { ids: ['library-1'] }))
+      .resolves.toBe(1);
+    await expect(instance.dispatch('getPublishingPage', { page: 0, pageSize: 100 }))
+      .resolves.toMatchObject({ total: 1 });
+    await expect(instance.dispatch('getSnapshot')).rejects.toThrow(
+      'Unknown UI action: getSnapshot',
+    );
   });
 
-  it('dispatches deletion with the full collection task ID', async () => {
-    const deleteCollection = vi.fn().mockResolvedValue(undefined);
-    const controller = new UiController({
-      auth: {} as never,
-      api: {} as never,
-      settings: new SettingsStore(new MemoryStorageArea()),
-      audits: {} as never,
-      candidate: {} as never,
-      workflow: {} as never,
-      diagnostics: {} as never,
-      localDatabase: emptyLocalDatabase(),
-      collection: { deleteCollection } as never,
-    });
+  it('saves exactly the five-field profile and makes it active', async () => {
+    const settings = new SettingsStore(new MemoryStorageArea());
+    const instance = controller({ settings });
 
-    await controller.dispatch('deleteCollection', {
-      taskId: 'full-task-id-123456',
-    });
+    await instance.dispatch('saveProject', project);
 
-    expect(deleteCollection).toHaveBeenCalledWith('full-task-id-123456');
+    await expect(settings.getProject(project.id)).resolves.toMatchObject({
+      ...project,
+      schemaVersion: 2,
+      profileRevision: 1,
+      needsAnchor: false,
+    });
+    expect((await settings.getAppSettings()).activeProjectId).toBe(project.id);
   });
 
-  it('validates and routes bounded library page reads', async () => {
+  it('returns overview profile DTOs and redacts the API key', async () => {
+    const settings = new SettingsStore(new MemoryStorageArea());
+    await settings.saveProject(project);
+    await settings.saveAppSettings({
+      activeProjectId: project.id,
+      aiApiKey: 'stored-secret',
+    });
+    const instance = controller({ settings });
+
+    const overview = await instance.overview();
+
+    expect(overview.projects).toEqual([expect.objectContaining({
+      ...project,
+      profileRevision: 1,
+      needsAnchor: false,
+      valid: true,
+      error: '',
+    })]);
+    expect(overview.settings).toMatchObject({
+      aiApiKey: '',
+      hasAiApiKey: true,
+    });
+    expect(overview).not.toHaveProperty('library');
+    expect(overview.publishing).not.toHaveProperty('rows');
+    expect(overview).not.toHaveProperty('audits');
+  });
+
+  it('maps V2 audit context and marks changed project revisions for regeneration', async () => {
     const settings = new SettingsStore(new MemoryStorageArea());
     await settings.saveProject(project);
     await settings.saveAppSettings({ activeProjectId: project.id });
-    const libraryPage = vi.fn().mockResolvedValue({
-      rows: [],
-      total: 0,
-      page: 0,
-      pageSize: 100,
-      targetDomains: [],
-      filterReasons: [],
-    });
-    const controller = new UiController({
-      auth: {} as never,
-      api: {} as never,
-      settings,
-      audits: {} as never,
-      candidate: {} as never,
-      workflow: {} as never,
-      diagnostics: {} as never,
-      localDatabase: emptyLocalDatabase(),
-      collection: { libraryPage } as never,
-    });
-    const query = {
-      page: 0,
-      pageSize: 100,
-      taskId: 'task-1',
-      state: 'eligible',
-      targetDomain: '',
-      filterReason: '',
-    };
-
-    await expect(controller.dispatch('getLibraryPage', query))
-      .resolves.toMatchObject({ total: 0 });
-    expect(libraryPage).toHaveBeenCalledWith(project.id, query);
-    await expect(controller.dispatch('getLibraryPage', {
-      ...query,
-      pageSize: 101,
-    })).rejects.toThrow('每页数量必须在 1 到 100 之间');
-  });
-
-  it('returns bounded publishing and audit details on demand', async () => {
-    const settings = new SettingsStore(new MemoryStorageArea());
-    await settings.saveProject(project);
-    await settings.saveAppSettings({ activeProjectId: project.id });
-    const publishingPage = {
-      rows: [pendingRow],
-      total: 1,
-      page: 0,
-      pageSize: 100,
-    };
-    const page = vi.fn().mockResolvedValue(publishingPage);
-    const audit = {
-      id: 'audit-1',
-      projectId: project.id,
-      url: 'https://blog.example/post/',
-      domain: 'blog.example',
-      language: 'en',
-      adapter: 'wordpress',
-      title: 'Post',
-      comment: 'Useful comment',
-      checks: ['relevant'],
-      filledAt: '',
-      createdAt: '2026-08-01T00:00:00.000Z',
-    };
+    const audit = await auditFor(settings);
     const audits = {
-      list: vi.fn().mockResolvedValue([
-        audit,
-        { ...audit, id: 'other-audit', projectId: 'other-project' },
-      ]),
+      list: vi.fn().mockResolvedValue([audit]),
       get: vi.fn().mockResolvedValue(audit),
     };
-    const controller = new UiController({
-      auth: {} as never,
-      api: {} as never,
-      settings,
-      audits: audits as never,
-      candidate: {} as never,
-      workflow: {} as never,
-      diagnostics: {} as never,
-      localDatabase: emptyLocalDatabase(),
-      publishing: { page } as never,
-    });
-    const query = { page: 0, pageSize: 100 };
+    const instance = controller({ settings, audits: audits as never });
 
-    await expect(controller.dispatch('getPublishingPage', query))
-      .resolves.toEqual(publishingPage);
-    expect(page).toHaveBeenCalledWith(query);
-    await expect(controller.dispatch('getAuditPage', query))
+    await expect(instance.dispatch('getAuditPage', { page: 0, pageSize: 100 }))
       .resolves.toMatchObject({
         total: 1,
-        rows: [{ id: 'audit-1', comment: 'Useful comment' }],
+        rows: [expect.objectContaining({
+          id: audit.id,
+          finalUrl: audit.finalUrl,
+          articleTitle: audit.articleTitle,
+          commentBody: audit.commentBody,
+          requiresRegeneration: false,
+          profile: expect.objectContaining(project),
+        })],
       });
-    await expect(controller.dispatch('getAuditItem', { id: audit.id }))
+
+    await settings.saveProject({ ...project, email: 'new@example.com' });
+    await expect(instance.dispatch('getAuditItem', { id: audit.id }))
       .resolves.toMatchObject({
-        id: audit.id,
-        url: audit.url,
+        requiresRegeneration: true,
+        recoveryMessage: '项目资料已变化，请重新生成后再填入',
       });
   });
 
-  it('returns overview state without library, queue, or audit detail rows', async () => {
+  it('passes the user-edited link-free body to secure workflow fill', async () => {
     const settings = new SettingsStore(new MemoryStorageArea());
     await settings.saveProject(project);
-    await settings.saveAppSettings({
-      storageMode: 'local',
-      activeProjectId: project.id,
-    });
-    const librarySnapshot = vi.fn();
-    const controller = new UiController({
-      auth: {} as never,
-      api: {} as never,
+    const audit = await auditFor(settings);
+    const fill = vi.fn().mockResolvedValue(undefined);
+    const instance = controller({
       settings,
-      audits: {
-        list: vi.fn().mockResolvedValue([{
-          id: 'audit-1',
-          projectId: project.id,
-        }]),
-      } as never,
-      candidate: {} as never,
-      workflow: {} as never,
-      diagnostics: {} as never,
-      localDatabase: emptyLocalDatabase(),
-      collection: {
-        snapshot: vi.fn().mockResolvedValue({
-          running: false,
-          tasks: [],
-          selectedTab: null,
-          locatorHealth: null,
-        }),
-        librarySnapshot,
-      } as never,
-      publishing: {
-        overview: vi.fn().mockResolvedValue({
-          running: false,
-          currentTask: null,
-          metrics: {
-            pending: 1,
-            skipped: 0,
-            published: 0,
-            pendingModeration: 0,
-            unknown: 0,
-            linkRemoved: 0,
-            failed: 0,
-          },
-        }),
-      } as never,
+      audits: { get: vi.fn().mockResolvedValue(audit), list: vi.fn() } as never,
+      workflow: { fill } as never,
     });
+    const edited = 'The treatment of future options makes the article more actionable.';
 
-    const result = await controller.dispatch('getOverview') as Record<
-      string,
-      unknown
-    >;
+    await instance.dispatch('fillAudit', { id: audit.id, commentBody: edited });
 
-    expect(result).not.toHaveProperty('library');
-    expect(result).not.toHaveProperty('audits');
-    expect(result).not.toHaveProperty('publishing.rows');
-    expect(result).toHaveProperty('publishing.auditCount', 1);
-    expect(result).toHaveProperty('publishing.metrics.pending', 1);
-    expect(librarySnapshot).not.toHaveBeenCalled();
+    expect(fill).toHaveBeenCalledWith(audit, edited);
   });
 
-  it('reads local metrics without Google configuration', async () => {
+  it('starts local review generation only after project and AI checks', async () => {
     const settings = new SettingsStore(new MemoryStorageArea());
     await settings.saveProject(project);
     await settings.saveAppSettings({
       storageMode: 'local',
       activeProjectId: project.id,
-      googleConnected: false,
-      spreadsheetId: '',
-    });
-    const workflow = {
-      queueRows: vi.fn().mockResolvedValue([pendingRow]),
-    };
-    const localDatabase = {
-      verify: vi.fn().mockResolvedValue(undefined),
-      summary: vi.fn().mockResolvedValue({
-        queue: 1,
-        published: 2,
-        domains: 3,
-        collectionTasks: 4,
-        library: 5,
-      }),
-    };
-    const api = {
-      getSpreadsheet: vi.fn(),
-      readValues: vi.fn(),
-    };
-    const controller = new UiController({
-      auth: { getToken: vi.fn() } as never,
-      api: api as never,
-      settings,
-      audits: { list: vi.fn().mockResolvedValue([]) } as never,
-      candidate: {} as never,
-      workflow: workflow as never,
-      diagnostics: {} as never,
-      localDatabase,
-    });
-
-    const result = await controller.snapshot();
-
-    expect(result.settings.storageMode).toBe('local');
-    expect(result.metrics.pending).toBe(1);
-    expect(result.localData).toEqual({
-      queue: 1,
-      published: 2,
-      domains: 3,
-      collectionTasks: 4,
-      library: 5,
-    });
-    expect(api.getSpreadsheet).not.toHaveBeenCalled();
-    expect(api.readValues).not.toHaveBeenCalled();
-  });
-
-  it('starts local mode after verifying IndexedDB without Google', async () => {
-    const settings = new SettingsStore(new MemoryStorageArea());
-    await settings.saveProject(project);
-    await settings.saveAppSettings({
-      storageMode: 'local',
-      activeProjectId: project.id,
-      aiApiKey: 'secret',
-      googleConnected: false,
-      spreadsheetId: '',
+      aiApiKey: 'controlled-test-key',
     });
     const wake = vi.fn().mockResolvedValue(undefined);
     const localDatabase = emptyLocalDatabase();
-    const auth = { getToken: vi.fn() };
-    const api = { getSpreadsheet: vi.fn() };
-    const controller = new UiController({
-      auth: auth as never,
-      api: api as never,
+    const instance = controller({
       settings,
-      audits: {} as never,
-      candidate: {} as never,
-      workflow: { wake } as never,
-      diagnostics: {} as never,
       localDatabase,
+      workflow: { wake, queueRows: vi.fn().mockResolvedValue([]) } as never,
     });
 
-    await controller.dispatch('startPublishing');
+    await instance.dispatch('startPublishing');
 
     expect(localDatabase.verify).toHaveBeenCalledOnce();
     expect((await settings.getAppSettings()).publishingRunning).toBe(true);
     expect(wake).toHaveBeenCalledOnce();
-    expect(auth.getToken).not.toHaveBeenCalled();
-    expect(api.getSpreadsheet).not.toHaveBeenCalled();
   });
 
-  it('does not start when local storage verification fails', async () => {
-    const settings = new SettingsStore(new MemoryStorageArea());
-    await settings.saveProject(project);
-    await settings.saveAppSettings({
-      storageMode: 'local',
-      activeProjectId: project.id,
-      aiApiKey: 'secret',
-    });
-    const localDatabase = {
-      ...emptyLocalDatabase(),
-      verify: vi.fn().mockRejectedValue(
-        new Error('本地数据存储不可用'),
-      ),
-    };
-    const wake = vi.fn();
-    const controller = new UiController({
-      auth: { getToken: vi.fn() } as never,
-      api: { getSpreadsheet: vi.fn() } as never,
-      settings,
-      audits: {} as never,
-      candidate: {} as never,
-      workflow: { wake } as never,
-      diagnostics: {} as never,
-      localDatabase,
-    });
-
-    await expect(controller.dispatch('startPublishing'))
-      .rejects.toThrow('本地数据存储不可用');
-    expect((await settings.getAppSettings()).publishingRunning).toBe(false);
-    expect(wake).not.toHaveBeenCalled();
-  });
-
-  it('saves local mode without validating a Google spreadsheet', async () => {
-    const settings = new SettingsStore(new MemoryStorageArea());
-    const api = {
-      getSpreadsheet: vi.fn(),
-      writeValues: vi.fn(),
-    };
-    const controller = new UiController({
-      auth: {} as never,
-      api: api as never,
-      settings,
-      audits: { list: vi.fn().mockResolvedValue([]) } as never,
-      candidate: {} as never,
-      workflow: { queueRows: vi.fn().mockResolvedValue([]) } as never,
-      diagnostics: {} as never,
-      localDatabase: emptyLocalDatabase(),
-    });
-    const current = await controller.snapshot();
-
-    await controller.dispatch('saveSettings', {
-      ...current.settings,
-      storageMode: 'local',
-    });
-
-    expect(api.getSpreadsheet).not.toHaveBeenCalled();
-    expect(api.writeValues).not.toHaveBeenCalled();
-  });
-
-  it('skips a filled task through the selected workflow store', async () => {
-    const settings = new SettingsStore(new MemoryStorageArea());
-    const skipFilled = vi.fn().mockResolvedValue(undefined);
-    const remove = vi.fn().mockResolvedValue(undefined);
-    const controller = new UiController({
-      auth: {} as never,
-      api: {} as never,
-      settings,
-      audits: { remove } as never,
-      candidate: {} as never,
-      workflow: {
-        queueRows: vi.fn().mockResolvedValue([{
-          ...pendingRow,
-          status: 'filled',
-        }]),
-        skipFilled,
-      } as never,
-      diagnostics: {} as never,
-      localDatabase: emptyLocalDatabase(),
-    });
-
-    await controller.dispatch('skipAudit', { id: pendingRow.id });
-
-    expect(skipFilled).toHaveBeenCalledWith(pendingRow.id);
-    expect(remove).toHaveBeenCalledWith(pendingRow.id);
-  });
-
-  it('keeps local UI state available when the Google queue cannot be read', async () => {
-    const settings = new SettingsStore(new MemoryStorageArea());
-    await settings.saveProject(project);
+  it('does not start with an incomplete migrated project', async () => {
+    const area = new MemoryStorageArea();
+    area.values.projects = [{
+      id: project.id,
+      name: project.title,
+      siteUrl: project.url,
+      siteDescription: project.description,
+      authorEmail: project.email,
+      publishMode: 'automatic',
+    }];
+    const settings = new SettingsStore(area);
     await settings.saveAppSettings({
       activeProjectId: project.id,
-      spreadsheetId: 'sheet-1',
-      googleConnected: true,
-    });
-    const controller = new UiController({
-      auth: {} as never,
-      api: {} as never,
-      settings,
-      audits: { list: vi.fn().mockResolvedValue([]) } as never,
-      candidate: {} as never,
-      workflow: {
-        queueRows: vi.fn().mockRejectedValue(
-          new Error('当前浏览器需要 Web 授权，请点击“连接 Google”重新授权'),
-        ),
-      } as never,
-      diagnostics: {} as never,
-      localDatabase: emptyLocalDatabase(),
+      aiApiKey: 'controlled-test-key',
     });
 
-    const result = await controller.snapshot();
-
-    expect(result.projects).toEqual([project]);
-    expect(result.metrics).toEqual({
-      pending: 0,
-      skipped: 0,
-      published: 0,
-      pendingModeration: 0,
-      unknown: 0,
-      linkRemoved: 0,
-      failed: 0,
-    });
-    expect(result.connectionError).toBe(
-      '当前浏览器需要 Web 授权，请点击“连接 Google”重新授权',
-    );
+    await expect(controller({ settings }).dispatch('startPublishing'))
+      .rejects.toThrow('project_incomplete');
   });
 
-  it('persists AI settings when there is no active project', async () => {
+  it('persists AI settings only in AppSettings and leaves project revision unchanged', async () => {
     const settings = new SettingsStore(new MemoryStorageArea());
-    const controller = new UiController({
-      auth: {} as never,
-      api: {} as never,
-      settings,
-      audits: { list: vi.fn().mockResolvedValue([]) } as never,
-      candidate: {} as never,
-      workflow: { queueRows: vi.fn().mockResolvedValue([]) } as never,
-      diagnostics: {} as never,
-      localDatabase: emptyLocalDatabase(),
-    });
-    const before = await controller.snapshot();
+    const saved = await settings.saveProject(project);
+    const instance = controller({ settings });
+    const before = await instance.overview();
 
-    await controller.dispatch('saveSettings', {
+    await instance.dispatch('saveSettings', {
       ...before.settings,
       aiProvider: 'evolink-deepseek-v4',
       aiModel: 'deepseek-v4-flash',
       aiBaseUrl: 'https://direct.evolink.ai/v1',
+      aiApiKey: 'new-secret',
     });
 
-    expect((await controller.snapshot()).settings).toMatchObject({
+    await expect(settings.getProject(project.id)).resolves.toMatchObject({
+      profileRevision: saved.profileRevision,
+      ...project,
+    });
+    await expect(settings.getAppSettings()).resolves.toMatchObject({
       aiProvider: 'evolink-deepseek-v4',
       aiModel: 'deepseek-v4-flash',
       aiBaseUrl: 'https://direct.evolink.ai/v1',
+      aiApiKey: 'new-secret',
     });
   });
 
-  it('redacts the stored key and persists the selected AI model', async () => {
-    const settings = new SettingsStore(new MemoryStorageArea());
-    await settings.saveProject(project);
-    await settings.saveAppSettings({
-      activeProjectId: project.id,
-      aiApiKey: 'stored-test-secret',
-    });
-    const controller = new UiController({
-      auth: {} as never,
-      api: {} as never,
-      settings,
-      audits: { list: vi.fn().mockResolvedValue([]) } as never,
-      candidate: {} as never,
-      workflow: { queueRows: vi.fn().mockResolvedValue([]) } as never,
-      diagnostics: {} as never,
-      localDatabase: emptyLocalDatabase(),
-    });
-
-    const before = await controller.snapshot();
-    expect(before.settings).toMatchObject({
-      aiApiKey: '',
-      hasAiApiKey: true,
-      aiModel: 'gemini-test',
-    });
-
-    await controller.dispatch('saveSettings', {
-      ...before.settings,
-      aiProvider: 'evolink-deepseek-v4',
-      aiModel: 'deepseek-v4-flash',
-      aiBaseUrl: 'https://direct.evolink.ai/v1',
-    });
-
-    expect(await settings.getProject(project.id)).toMatchObject({
-      aiProvider: 'evolink-deepseek-v4',
-      model: 'deepseek-v4-flash',
-      apiBaseUrl: 'https://direct.evolink.ai/v1',
-    });
-    expect((await settings.getAppSettings()).aiApiKey)
-      .toBe('stored-test-secret');
-  });
-
-  it('does not mark Google connected when Spreadsheet setup fails', async () => {
+  it('does not mark Google connected when schema setup fails', async () => {
     const settings = new SettingsStore(new MemoryStorageArea());
     await settings.saveAppSettings({ spreadsheetId: 'sheet-1' });
     const getToken = vi.fn().mockResolvedValue('token-1');
-    const controller = new UiController({
+    const instance = controller({
+      settings,
       auth: { getToken } as never,
       api: {
-        getSpreadsheet: vi.fn().mockRejectedValue(
-          new Error('Spreadsheet 无法访问'),
-        ),
+        getSpreadsheet: vi.fn().mockRejectedValue(new Error('Spreadsheet 无法访问')),
       } as never,
-      settings,
-      audits: {} as never,
-      candidate: {} as never,
-      workflow: {} as never,
-      diagnostics: {} as never,
-      localDatabase: emptyLocalDatabase(),
     });
 
-    await expect(controller.dispatch('connectGoogle'))
+    await expect(instance.dispatch('connectGoogle'))
       .rejects.toThrow('Spreadsheet 无法访问');
     expect(getToken).toHaveBeenCalledWith(true);
     expect((await settings.getAppSettings()).googleConnected).toBe(false);

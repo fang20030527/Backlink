@@ -28,8 +28,12 @@ export function CollectionPage({
     ({ id }) => id === snapshot.activeProjectId,
   ) ?? snapshot.projects[0];
   const [targets, setTargets] = useState('');
-  const [maxRows, setMaxRows] = useState(project?.collectionMaxRows ?? 1_000);
-  const [maxPages, setMaxPages] = useState(project?.collectionMaxPages ?? 20);
+  const [maxRows, setMaxRows] = useState(
+    project?.legacyCollectionMaxRows ?? snapshot.settings.maxRows,
+  );
+  const [maxPages, setMaxPages] = useState(
+    project?.legacyCollectionMaxPages ?? snapshot.settings.maxPages,
+  );
   const [selectedTab, setSelectedTab] = useState<MirrorTabSummary | null>(
     snapshot.collection.selectedTab,
   );
@@ -104,7 +108,7 @@ export function CollectionPage({
 
       <div className="project-strip">
         <span>当前项目</span>
-        <strong>{project?.name ?? '未选择'}</strong>
+        <strong>{project?.title ?? '未选择'}</strong>
       </div>
       <p className="section-note">
         手动登录 Semrush 官方站或镜像站。插件只控制你明确选择的标签页。

@@ -317,7 +317,7 @@ export class LocalPublishedLogRepository implements PublishedLogStore {
       LOCAL_STORE_NAMES.published,
       'readwrite',
       async (store) => {
-        store.add(row);
+        store.put(row);
       },
     );
   }

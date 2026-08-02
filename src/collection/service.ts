@@ -147,6 +147,17 @@ export class CollectionService {
     return stores.library.list(projectId);
   }
 
+  async probeItems(taskId: string): Promise<Array<{ sourceUrl: string }>> {
+    const { stores } = await this.resolveStores();
+    const task = await this.requiredTask(stores, taskId);
+    return (await stores.library.list(task.projectId))
+      .filter((record) => (
+        record.collectionTaskId === taskId
+        && record.state === 'awaiting_probe'
+      ))
+      .map(({ sourceUrl }) => ({ sourceUrl }));
+  }
+
   async libraryRecordsByIds(
     ids: string[],
   ): Promise<BacklinkLibraryRecord[]> {
@@ -176,7 +187,7 @@ export class CollectionService {
       if (!project) throw new Error(`Project not found: ${record.projectId}`);
       try {
         const analysis = await this.options.candidate.probe(record.sourceUrl, {
-          allowBodyLinkFallback: project.allowBodyLinkFallback,
+          allowBodyLinkFallback: project.legacyAllowBodyLinkFallback,
           requireRecentComment: true,
           maxCommentAgeYears: 2,
           now: now.toISOString(),

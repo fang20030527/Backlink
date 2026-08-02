@@ -160,6 +160,10 @@ export class CollectionController {
     };
   }
 
+  probeItems(taskId: string): Promise<Array<{ sourceUrl: string }>> {
+    return this.options.collection.probeItems(taskId);
+  }
+
   async libraryItems(
     ids: string[],
   ): Promise<Array<{ id: string; sourceUrl: string }>> {

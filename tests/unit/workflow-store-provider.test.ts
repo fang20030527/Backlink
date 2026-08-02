@@ -55,7 +55,43 @@ describe('workflow store provider', () => {
       storageMode: 'google',
       googleConnected: false,
       spreadsheetId: '',
-    })).rejects.toThrow('请先连接 Google 并设置 Spreadsheet ID');
+    })).rejects.toThrow('storage_context_unavailable');
+  });
+
+
+  it('resolves a persisted local store after active settings switch to Google', async () => {
+    const api = googleApi();
+    const provider = new RuntimeWorkflowStoreProvider(
+      api,
+      new LocalDatabase(new IDBFactory()),
+    );
+
+    const resolved = await provider.forRef({ mode: 'local' });
+
+    expect(resolved.key).toBe('local');
+    expect(resolved.ref).toEqual({ mode: 'local' });
+    expect(api.readValues).not.toHaveBeenCalled();
+  });
+
+  it('resolves the exact persisted Google spreadsheet without falling back', async () => {
+    const api = googleApi();
+    vi.mocked(api.readValues).mockResolvedValue([]);
+    const provider = new RuntimeWorkflowStoreProvider(
+      api,
+      new LocalDatabase(new IDBFactory()),
+    );
+
+    const resolved = await provider.forRef({
+      mode: 'google',
+      spreadsheetId: ' original-sheet ',
+    });
+
+    expect(resolved.key).toBe('google:original-sheet');
+    await resolved.stores.queue.list();
+    expect(api.readValues).toHaveBeenCalledWith(
+      'original-sheet',
+      'backlink_queue!A2:R',
+    );
   });
 
   it('returns Google repositories for the configured spreadsheet', async () => {

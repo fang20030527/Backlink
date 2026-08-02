@@ -110,6 +110,38 @@ describe('AI providers', () => {
   });
 
   it.each([
+    ['gemini', 'https://generativelanguage.googleapis.com/v1beta', 'gemini-model', 'Gemini', 401, 'authentication'],
+    ['openai-compatible', 'https://ai.example/v1', 'openai-model', 'AI', 429, 'rate_limit'],
+  ] as const)(
+    'returns structured recoverable HTTP errors for %s',
+    async (provider, baseUrl, model, label, status, category) => {
+      const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+        error: { message: 'upstream detail containing secret' },
+      }), { status }));
+      const client = new AiClient(fetcher);
+
+      const error = await client.generate({
+        provider,
+        model,
+        baseUrl,
+        apiKey: 'secret',
+        prompt: 'Write one comment.',
+      }).catch((cause: unknown) => cause);
+
+      expect(error).toBeInstanceOf(AiRequestError);
+      expect(error).toMatchObject({
+        provider,
+        model,
+        host: new URL(baseUrl).host,
+        status,
+        category,
+      });
+      expect(String(error)).toContain(label);
+      expect(String(error)).not.toContain('secret');
+    },
+  );
+
+  it.each([
     [400, 'EvoLink 请求配置无效', 'invalid_request'],
     [401, 'EvoLink API Key 无效或已过期', 'authentication'],
     [402, 'EvoLink 余额或配额不足', 'quota'],
@@ -163,13 +195,17 @@ describe('comment quality', () => {
     ['Read more at https://spam.example/path today', 'contains_url'],
     ['You should buy now because this is amazing.', 'banned_phrase'],
   ])('rejects unsafe or low-quality text', (comment, code) => {
-    expect(validateComment(comment, qualityContext)).toEqual({ ok: false, code });
+    expect(validateComment(comment, qualityContext)).toEqual({
+      ok: false,
+      code,
+      codes: [code],
+    });
   });
 
   it('accepts a specific, relevant-looking comment', () => {
     expect(validateComment(
       'Looking two moves ahead is a useful way to keep the corner tiles available.',
       qualityContext,
-    )).toEqual({ ok: true });
+    )).toEqual({ ok: true, codes: [] });
   });
 });

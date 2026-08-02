@@ -1,4 +1,4 @@
-import type { ProjectConfig } from '../core/models';
+import type { AiProvider } from '../ai/providers';
 import {
   LocalDatabase,
   type LocalDataSummary,
@@ -19,25 +19,49 @@ import type {
   PublishingPageResult,
   PublishingSnapshot,
 } from '../platform/publishing-controller';
+import type {
+  PublishingWorkbenchSnapshot,
+} from '../platform/publishing-workbench-controller';
+import type { PublishingDraftInput } from '../publishing/workbench';
+import type { ProjectProfileInput } from '../projects/profile';
+import type { LinkPlacement } from '../core/models';
 import type { PageQuery, PagedResult } from './paging';
+
+export interface ProjectProfileItem extends ProjectProfileInput {
+  profileRevision: number;
+  needsAnchor: boolean;
+  valid: boolean;
+  error: string;
+  legacyCollectionMaxRows?: number | undefined;
+  legacyCollectionMaxPages?: number | undefined;
+}
 
 export interface AuditItem {
   id: string;
-  url: string;
+  schemaVersion: 1 | 2;
+  projectId: string;
+  requestedUrl: string;
+  finalUrl: string;
+  origin: string;
   domain: string;
   language: string;
   adapter: string;
-  title: string;
-  comment: string;
-  checks: string[];
+  articleTitle: string;
+  excerpt: string;
+  commentBody: string;
+  qualityCodes: string[];
+  linkPlacement: LinkPlacement | '';
   filledAt: string;
+  requiresRegeneration: boolean;
+  recoveryMessage: string;
+  profile: ProjectProfileItem | null;
 }
 
 export interface UiSettingsSnapshot {
   storageMode: StorageMode;
   googleConnected: boolean;
   spreadsheetId: string;
-  aiProvider: ProjectConfig['aiProvider'];
+  aiProvider: AiProvider;
   aiModel: string;
   aiBaseUrl: string;
   aiApiKey: string;
@@ -54,29 +78,31 @@ export interface UiOverviewSnapshot {
   localData: LocalDataSummary;
   collection: CollectionSnapshot;
   publishing: PublishingOverview & { auditCount: number };
-  projects: ProjectConfig[];
-  settings: UiSettingsSnapshot;
-}
-
-export interface UiSnapshot {
-  buildId: string;
-  running: boolean;
-  activeProjectId: string;
-  storageModeSupported: boolean;
-  connectionError?: string;
-  metrics: { pending: number; skipped: number; published: number };
-  currentTask: { id: string; phase: string; url: string } | null;
-  localData: LocalDataSummary;
-  collection: CollectionSnapshot;
-  library: LibrarySnapshot;
-  publishing: PublishingSnapshot;
-  audits: AuditItem[];
-  projects: ProjectConfig[];
+  projects: ProjectProfileItem[];
   settings: UiSettingsSnapshot;
 }
 
 export interface UiApi {
   getOverview(): Promise<UiOverviewSnapshot>;
+  getPublishingWorkbench(): Promise<PublishingWorkbenchSnapshot>;
+  prepareNextPublishingQueue(): Promise<PublishingWorkbenchSnapshot>;
+  extractCurrentPublishingTab(): Promise<PublishingWorkbenchSnapshot>;
+  savePublishingDraft(
+    input: PublishingDraftInput,
+  ): Promise<PublishingWorkbenchSnapshot>;
+  generatePublishingComment(
+    sessionId: string,
+  ): Promise<PublishingWorkbenchSnapshot>;
+  fillPublishingSession(input: {
+    sessionId: string;
+    reviewedComment: string;
+  }): Promise<PublishingWorkbenchSnapshot>;
+  skipPublishingSession(
+    sessionId: string,
+  ): Promise<PublishingWorkbenchSnapshot>;
+  activatePublishingSession(
+    sessionId: string,
+  ): Promise<PublishingWorkbenchSnapshot>;
   getLibraryPage(query: LibraryPageQuery): Promise<LibraryPageResult>;
   getPublishingPage(query: PageQuery): Promise<PublishingPageResult>;
   getAuditPage(query: PageQuery): Promise<PagedResult<AuditItem>>;
@@ -93,10 +119,7 @@ export interface UiApi {
   stopCollection(taskId: string): Promise<void>;
   deleteCollection(taskId: string): Promise<void>;
   wakeCollection(): Promise<void>;
-  pickMirrorLocator(
-    tabId: number,
-    kind: MirrorLocatorKind,
-  ): Promise<void>;
+  pickMirrorLocator(tabId: number, kind: MirrorLocatorKind): Promise<void>;
   queueLibraryRecords(ids: string[]): Promise<number>;
   reprobeLibraryRecords(ids: string[]): Promise<number>;
   resetMirrorProfile(origin: string): Promise<void>;
@@ -104,13 +127,13 @@ export interface UiApi {
   startPublishing(): Promise<void>;
   pausePublishing(): Promise<void>;
   openTask(id: string): Promise<void>;
-  fillAudit(id: string, comment: string): Promise<void>;
+  fillAudit(id: string, commentBody: string): Promise<void>;
   verifyAudit(id: string): Promise<void>;
   regenerateAudit(id: string): Promise<void>;
   skipAudit(id: string): Promise<void>;
-  saveProject(project: ProjectConfig): Promise<void>;
+  saveProject(project: ProjectProfileInput): Promise<void>;
   selectProject(id: string): Promise<void>;
-  saveSettings(settings: UiSnapshot['settings']): Promise<void>;
+  saveSettings(settings: UiSettingsSnapshot): Promise<void>;
   reloadExtension(): void;
   connectGoogle(): Promise<void>;
   exportLocalExcel(): Promise<void>;
@@ -121,8 +144,6 @@ interface RuntimeUiApiOptions {
   localDatabase?: LocalDatabase;
   downloadLocalExcel?: (database: LocalDatabase) => Promise<void>;
 }
-
-const CANDIDATE_SITE_ORIGINS = ['http://*/*', 'https://*/*'];
 
 async function send<T>(action: string, payload?: unknown): Promise<T> {
   const response = await chrome.runtime.sendMessage({
@@ -137,11 +158,15 @@ async function send<T>(action: string, payload?: unknown): Promise<T> {
 }
 
 async function requireOrigins(origins: string[]): Promise<void> {
-  const alreadyGranted = await chrome.permissions.contains({ origins });
-  if (alreadyGranted) return;
-  const granted = await chrome.permissions.request({ origins });
-  if (!granted) {
-    throw new Error('未授予候选页面或 AI 服务的站点访问权限');
+  const unique = [...new Set(origins)];
+  const batchSize = 25;
+  for (let index = 0; index < unique.length; index += batchSize) {
+    const batch = unique.slice(index, index + batchSize);
+    if (await chrome.permissions.contains({ origins: batch })) continue;
+    const granted = await chrome.permissions.request({ origins: batch });
+    if (!granted) {
+      throw new Error('未授予候选页面或 AI 服务的站点访问权限');
+    }
   }
 }
 
@@ -165,15 +190,15 @@ async function grantMirrorOrigin(tabId: number): Promise<void> {
 
 function originPattern(value: string): string {
   const url = new URL(value);
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw new Error('只支持 HTTP 或 HTTPS 地址');
+  }
   return `${url.protocol}//${url.host}/*`;
 }
 
 export function createRuntimeUiApi(
   options: RuntimeUiApiOptions = {},
 ): UiApi {
-  const requireCandidateSiteAccess = () => (
-    requireOrigins(CANDIDATE_SITE_ORIGINS)
-  );
   const exportLocalExcel = options.downloadLocalExcel
     ?? (async (database: LocalDatabase) => {
       const { downloadLocalExcel } = await import('../local/excel-export');
@@ -189,6 +214,50 @@ export function createRuntimeUiApi(
   }>>('getLibraryItems', { ids });
   return {
     getOverview: () => send('getOverview'),
+    getPublishingWorkbench: () => send('getPublishingWorkbench'),
+    prepareNextPublishingQueue: async () => {
+      const target = await send<{ url: string } | null>(
+        'getNextPublishingQueueTarget',
+      );
+      if (target) await requireOrigins([originPattern(target.url)]);
+      return send('prepareNextPublishingQueue');
+    },
+    extractCurrentPublishingTab: async () => {
+      const tab = (await chrome.tabs.query({
+        active: true,
+        currentWindow: true,
+      }))[0];
+      if (tab?.id === undefined || !tab.url) {
+        throw new Error('找不到当前标签页');
+      }
+      await requireOrigins([originPattern(tab.url)]);
+      return send('extractCurrentPublishingTab', { tabId: tab.id });
+    },
+    savePublishingDraft: (input) => send('savePublishingDraft', input),
+    generatePublishingComment: (sessionId) => send(
+      'generatePublishingComment',
+      { sessionId },
+    ),
+    fillPublishingSession: async (input) => {
+      const snapshot = await send<PublishingWorkbenchSnapshot>(
+        'getPublishingWorkbench',
+      );
+      if (snapshot.active?.id !== input.sessionId) {
+        throw new Error('publishing_session_changed');
+      }
+      await requireOrigins([
+        originPattern(snapshot.active.analysis.pageIdentity.finalUrl),
+      ]);
+      return send('fillPublishingSession', input);
+    },
+    skipPublishingSession: (sessionId) => send(
+      'skipPublishingSession',
+      { sessionId },
+    ),
+    activatePublishingSession: (sessionId) => send(
+      'activatePublishingSession',
+      { sessionId },
+    ),
     getLibraryPage: (query) => send('getLibraryPage', query),
     getPublishingPage: (query) => send('getPublishingPage', query),
     getAuditPage: (query) => send('getAuditPage', query),
@@ -209,10 +278,15 @@ export function createRuntimeUiApi(
     }),
     pauseCollection: (taskId) => send('pauseCollection', { taskId }),
     resumeCollection: async (taskId, tabId, grantCandidateAccess = false) => {
-      // Batch candidate probing is a separate, explicitly disclosed
-      // capability. Only request all-site access from that dedicated user
-      // action, never as an implicit side effect of Semrush collection.
-      if (grantCandidateAccess) await requireCandidateSiteAccess();
+      if (grantCandidateAccess) {
+        const candidates = await send<Array<{ sourceUrl: string }>>(
+          'getCollectionProbeItems',
+          { taskId },
+        );
+        await requireOrigins(candidates.map(({ sourceUrl }) => (
+          originPattern(sourceUrl)
+        )));
+      }
       return send('resumeCollection', {
         taskId,
         ...(tabId === undefined ? {} : { tabId }),
@@ -227,40 +301,45 @@ export function createRuntimeUiApi(
     }),
     queueLibraryRecords: async (ids) => {
       const selected = await libraryItems(ids);
-      const origins = [...new Set(selected.map((record) => (
-        originPattern(record.sourceUrl)
-      )))];
-      if (origins.length > 0) await requireOrigins(origins);
+      await requireOrigins(selected.map(({ sourceUrl }) => (
+        originPattern(sourceUrl)
+      )));
       return send('queueLibraryRecords', { ids });
     },
     reprobeLibraryRecords: async (ids) => {
       const selected = await libraryItems(ids);
-      const origins = [...new Set(selected.map((record) => (
-        originPattern(record.sourceUrl)
-      )))];
-      if (origins.length > 0) await requireOrigins(origins);
+      await requireOrigins(selected.map(({ sourceUrl }) => (
+        originPattern(sourceUrl)
+      )));
       return send('reprobeLibraryRecords', { ids });
     },
     resetMirrorProfile: (origin) => send('resetMirrorProfile', { origin }),
     startPublishing: () => send('startPublishing'),
     pausePublishing: () => send('pausePublishing'),
     openTask: (id) => send('openTask', { id }),
-    fillAudit: async (id, comment) => {
+    fillAudit: async (id, commentBody) => {
       const audit = await send<AuditItem>('getAuditItem', { id });
-      await requireOrigins([originPattern(audit.url)]);
-      await send('fillAudit', { id, comment });
+      await requireOrigins([originPattern(audit.finalUrl)]);
+      await send('fillAudit', { id, commentBody });
     },
     verifyAudit: async (id) => {
       const audit = await send<AuditItem>('getAuditItem', { id });
-      await requireOrigins([originPattern(audit.url)]);
+      await requireOrigins([originPattern(audit.finalUrl)]);
       await send('verifyAudit', { id });
     },
-    regenerateAudit: (id) => send('regenerateAudit', { id }),
-    skipAudit: (id) => send('skipAudit', { id }),
-    saveProject: async (project) => {
-      await requireOrigins([originPattern(project.apiBaseUrl)]);
-      await send('saveProject', project);
+    regenerateAudit: async (id) => {
+      const audit = await send<AuditItem>('getAuditItem', { id });
+      // Regeneration opens the originally requested URL and may then bind to a
+      // redirected final URL. Request only those two exact Origins; do not
+      // silently broaden candidate access to all HTTP(S) sites.
+      await requireOrigins([
+        originPattern(audit.requestedUrl),
+        originPattern(audit.finalUrl),
+      ]);
+      await send('regenerateAudit', { id });
     },
+    skipAudit: (id) => send('skipAudit', { id }),
+    saveProject: (project) => send('saveProject', project),
     selectProject: (id) => send('selectProject', { id }),
     saveSettings: async (settings) => {
       await requireOrigins([originPattern(settings.aiBaseUrl)]);
