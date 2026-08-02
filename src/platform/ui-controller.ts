@@ -56,6 +56,9 @@ export class UiController {
       case 'stopCollection': return this.requireCollection().stopCollection(
         this.idFrom(payload, 'taskId'),
       );
+      case 'deleteCollection': return this.requireCollection().deleteCollection(
+        this.idFrom(payload, 'taskId'),
+      );
       case 'wakeCollection': return this.requireCollection().wakeCollection();
       case 'pickMirrorLocator': return this.requireCollection()
         .pickMirrorLocator(

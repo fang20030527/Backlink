@@ -69,6 +69,7 @@ export interface UiApi {
     grantCandidateAccess?: boolean,
   ): Promise<void>;
   stopCollection(taskId: string): Promise<void>;
+  deleteCollection(taskId: string): Promise<void>;
   wakeCollection(): Promise<void>;
   pickMirrorLocator(
     tabId: number,
@@ -188,6 +189,7 @@ export function createRuntimeUiApi(
       });
     },
     stopCollection: (taskId) => send('stopCollection', { taskId }),
+    deleteCollection: (taskId) => send('deleteCollection', { taskId }),
     wakeCollection: () => send('wakeCollection'),
     pickMirrorLocator: (tabId, kind) => send('pickMirrorLocator', {
       tabId,

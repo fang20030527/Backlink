@@ -6,6 +6,21 @@ afterEach(() => {
 });
 
 describe('runtime UI API', () => {
+  it('sends the full task ID for collection deletion', async () => {
+    const sendMessage = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal('chrome', {
+      runtime: { sendMessage },
+    });
+
+    await createRuntimeUiApi().deleteCollection('full-task-id-123456');
+
+    expect(sendMessage).toHaveBeenCalledWith({
+      type: 'UI_ACTION',
+      action: 'deleteCollection',
+      payload: { taskId: 'full-task-id-123456' },
+    });
+  });
+
   it('starts interactive Google authorization from the side-panel click context', async () => {
     const events: string[] = [];
     const getAuthToken = vi.fn(async () => {

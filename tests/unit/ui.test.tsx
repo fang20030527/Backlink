@@ -167,6 +167,7 @@ function fakeApi(): UiApi {
     pauseCollection: vi.fn().mockResolvedValue(undefined),
     resumeCollection: vi.fn().mockResolvedValue(undefined),
     stopCollection: vi.fn().mockResolvedValue(undefined),
+    deleteCollection: vi.fn().mockResolvedValue(undefined),
     wakeCollection: vi.fn().mockResolvedValue(undefined),
     pickMirrorLocator: vi.fn().mockResolvedValue(undefined),
     queueLibraryRecords: vi.fn().mockResolvedValue(1),

@@ -108,6 +108,27 @@ describe('UI settings boundary', () => {
     expect(queueLibraryRecords).toHaveBeenCalledWith(['library-1']);
   });
 
+  it('dispatches deletion with the full collection task ID', async () => {
+    const deleteCollection = vi.fn().mockResolvedValue(undefined);
+    const controller = new UiController({
+      auth: {} as never,
+      api: {} as never,
+      settings: new SettingsStore(new MemoryStorageArea()),
+      audits: {} as never,
+      candidate: {} as never,
+      workflow: {} as never,
+      diagnostics: {} as never,
+      localDatabase: emptyLocalDatabase(),
+      collection: { deleteCollection } as never,
+    });
+
+    await controller.dispatch('deleteCollection', {
+      taskId: 'full-task-id-123456',
+    });
+
+    expect(deleteCollection).toHaveBeenCalledWith('full-task-id-123456');
+  });
+
   it('reads local metrics without Google configuration', async () => {
     const settings = new SettingsStore(new MemoryStorageArea());
     await settings.saveProject(project);
