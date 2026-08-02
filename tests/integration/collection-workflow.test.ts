@@ -278,6 +278,48 @@ describe('resumable collection workflow', () => {
       .toBe(EXTENSION_BUILD_ID);
   });
 
+  it('deletes a completed task and preserves its library records', async () => {
+    const { service, stores } = await harness();
+    const task = await service.create({
+      projectId: 'project-1',
+      targetDomains: ['target.example'],
+      maxRows: 100,
+      maxPages: 5,
+    });
+    await service.start(task.id, 42);
+    await drainCollection(service, task.id);
+    const libraryBefore = await stores.library.list('project-1');
+    expect(libraryBefore).toHaveLength(1);
+
+    await service.delete(task.id);
+
+    await expect(service.get(task.id)).rejects.toThrow(
+      'Collection task not found',
+    );
+    await expect(stores.library.list('project-1')).resolves.toEqual(
+      libraryBefore,
+    );
+  });
+
+  it.each(['collecting', 'probing'] as const)(
+    'rejects deletion while a task is %s',
+    async (status) => {
+      const { service, stores } = await harness();
+      const task = await service.create({
+        projectId: 'project-1',
+        targetDomains: ['target.example'],
+        maxRows: 100,
+        maxPages: 5,
+      });
+      await stores.collectionTasks.save({ ...task, status });
+
+      await expect(service.delete(task.id)).rejects.toThrow(
+        '采集任务正在运行，请先停止后再删除',
+      );
+      await expect(stores.collectionTasks.get(task.id)).resolves.not.toBeNull();
+    },
+  );
+
   it('preserves real article scores through recovery, planning, and export', async () => {
     const urls = [
       'https://selfup-skool.com/openfront-how-to-play/',

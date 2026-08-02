@@ -132,6 +132,15 @@ export class CollectionService {
     return stores.collectionTasks.list(projectId);
   }
 
+  async delete(taskId: string): Promise<void> {
+    const { stores } = await this.resolveStores();
+    const task = await this.requiredTask(stores, taskId);
+    if (ACTIVE_STATUSES.includes(task.status)) {
+      throw new Error('采集任务正在运行，请先停止后再删除');
+    }
+    await stores.collectionTasks.remove(taskId);
+  }
+
   async libraryRecords(projectId?: string): Promise<BacklinkLibraryRecord[]> {
     const { stores } = await this.resolveStores();
     return stores.library.list(projectId);

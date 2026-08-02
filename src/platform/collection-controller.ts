@@ -74,6 +74,10 @@ export class CollectionController {
     return this.options.collection.stop(taskId);
   }
 
+  deleteCollection(taskId: string): Promise<void> {
+    return this.options.collection.delete(taskId);
+  }
+
   wakeCollection(): Promise<void> {
     return this.options.collection.wake();
   }
@@ -89,11 +93,15 @@ export class CollectionController {
     projectId: string,
     running: boolean,
   ): Promise<CollectionSnapshot> {
+    const tasks = projectId
+      ? await this.options.collection.list(projectId)
+      : [];
     return {
       running,
-      tasks: projectId
-        ? await this.options.collection.list(projectId)
-        : [],
+      tasks: [...tasks].sort((left, right) => (
+        right.createdAt.localeCompare(left.createdAt)
+        || right.id.localeCompare(left.id)
+      )),
       selectedTab: this.selectedTab,
       locatorHealth: this.selectedTab
         ? await this.locatorHealth(this.selectedTab.origin)
