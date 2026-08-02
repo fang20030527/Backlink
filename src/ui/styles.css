@@ -332,6 +332,11 @@ button:disabled {
   justify-content: space-between;
   gap: 8px;
 }
+.task-row__controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
 .task-row__head span {
   padding: 3px 6px;
   background: #dedbd0;
@@ -339,6 +344,21 @@ button:disabled {
 }
 .task-row__head span[data-status="needs_attention"] { background: #ffd9ce; }
 .task-row__head span[data-status="completed"] { background: rgb(200 255 61 / 55%); }
+.task-delete-button {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  padding: 5px;
+  place-items: center;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--muted);
+}
+.task-delete-button svg { width: 15px; height: 15px; fill: currentColor; }
+.task-delete-button:hover:not(:disabled) {
+  border-color: var(--ember);
+  color: var(--ember);
+}
 .task-row p, .task-row small { margin: 7px 0 0; color: var(--muted); font-size: 10px; }
 .inline-actions { display: flex; gap: 5px; margin-top: 9px; }
 .attention-note {

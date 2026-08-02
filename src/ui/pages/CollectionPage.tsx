@@ -79,6 +79,17 @@ export function CollectionPage({
     });
   }
 
+  function deleteTask(task: CollectionTask): void {
+    const target = task.targetDomains[0] ?? '未命名目标';
+    const shortId = task.id.slice(-6);
+    const confirmed = window.confirm(
+      `删除采集任务？\n\n目标：${target}\n任务：${shortId}`
+      + '\n\n只删除任务记录，外链库数据会保留。',
+    );
+    if (!confirmed) return;
+    void run(() => api.deleteCollection(task.id));
+  }
+
   return (
     <section className="page page--collection" aria-labelledby="collection-title">
       <header className="masthead">
@@ -182,6 +193,9 @@ export function CollectionPage({
         )}
         {snapshot.collection.tasks.map((task) => {
           const currentTarget = task.targetDomains[task.currentTargetIndex] ?? '—';
+          const deleteTarget = task.targetDomains[0] ?? '未命名目标';
+          const isRunning = task.status === 'collecting'
+            || task.status === 'probing';
           const storedCount = snapshot.library.records.filter((record) => (
             record.collectionTaskId === task.id
           )).length;
@@ -189,9 +203,23 @@ export function CollectionPage({
             <article className="task-row" key={task.id}>
               <div className="task-row__head">
                 <strong>{currentTarget}</strong>
-                <span data-status={task.status}>
-                  {collectionStatusLabel(task.status)}
-                </span>
+                <div className="task-row__controls">
+                  <span data-status={task.status}>
+                    {collectionStatusLabel(task.status)}
+                  </span>
+                  <button
+                    className="task-delete-button"
+                    type="button"
+                    aria-label={`删除 ${deleteTarget} 任务 ${task.id.slice(-6)}`}
+                    title={isRunning ? '请先停止任务再删除' : '删除任务'}
+                    disabled={busy || isRunning}
+                    onClick={() => deleteTask(task)}
+                  >
+                    <svg aria-hidden="true" viewBox="0 0 24 24">
+                      <path d="M9 3h6l1 2h4v2H4V5h4l1-2Zm-2 6h10l-1 11H8L7 9Zm3 2v7h2v-7h-2Zm4 0v7h2v-7h-2Z" />
+                    </svg>
+                  </button>
+                </div>
               </div>
               <p>{collectionTaskProgressLabel(task, storedCount)}</p>
               {task.pauseReason && (

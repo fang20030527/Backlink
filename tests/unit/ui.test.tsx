@@ -5,7 +5,7 @@ import {
   screen,
   waitFor,
 } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EXTENSION_BUILD_ID } from '../../src/core/build';
 import { App } from '../../src/ui/App';
 import { LibraryPage } from '../../src/ui/pages/LibraryPage';
@@ -190,6 +190,10 @@ function fakeApi(): UiApi {
   };
 }
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 describe('Side Panel workflow', () => {
   it('refreshes collection progress while the panel stays open', async () => {
     vi.useFakeTimers();
@@ -323,6 +327,79 @@ describe('Side Panel workflow', () => {
     expect(await screen.findByText(
       '已处理第 11 页 · 响应行 1,100 · 入库 2 / 1,000 · 过滤 4 · 符合 1',
     )).toBeVisible();
+  });
+
+  it('deletes the chosen task after explicit confirmation and refreshes', async () => {
+    const api = fakeApi();
+    const completed = {
+      ...snapshot.collection.tasks[0]!,
+      id: 'full-task-id-123456',
+      targetDomains: ['pokerogue.io'],
+      status: 'completed' as const,
+    };
+    vi.mocked(api.getSnapshot).mockResolvedValue({
+      ...snapshot,
+      collection: { ...snapshot.collection, tasks: [completed] },
+    });
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    render(<App api={api} />);
+
+    fireEvent.click(await screen.findByRole('button', {
+      name: '删除 pokerogue.io 任务 123456',
+    }));
+
+    await waitFor(() => expect(api.deleteCollection)
+      .toHaveBeenCalledWith('full-task-id-123456'));
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining(
+      '只删除任务记录，外链库数据会保留',
+    ));
+    await waitFor(() => expect(api.getSnapshot).toHaveBeenCalledTimes(2));
+  });
+
+  it('keeps the task when deletion confirmation is cancelled', async () => {
+    const api = fakeApi();
+    vi.spyOn(window, 'confirm').mockReturnValue(false);
+    render(<App api={api} />);
+
+    fireEvent.click(await screen.findByRole('button', {
+      name: /删除 .* 任务/,
+    }));
+
+    expect(api.deleteCollection).not.toHaveBeenCalled();
+  });
+
+  it('requires an active task to be stopped before deletion', async () => {
+    const api = fakeApi();
+    vi.mocked(api.getSnapshot).mockResolvedValue({
+      ...snapshot,
+      collection: {
+        ...snapshot.collection,
+        tasks: [{
+          ...snapshot.collection.tasks[0]!,
+          status: 'collecting',
+        }],
+      },
+    });
+    render(<App api={api} />);
+
+    expect(await screen.findByRole('button', { name: /删除 .* 任务/ }))
+      .toBeDisabled();
+  });
+
+  it('keeps the task visible and reports a deletion failure', async () => {
+    const api = fakeApi();
+    vi.mocked(api.deleteCollection).mockRejectedValue(
+      new Error('删除任务失败'),
+    );
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    render(<App api={api} />);
+
+    fireEvent.click(await screen.findByRole('button', {
+      name: /删除 .* 任务/,
+    }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('删除任务失败');
+    expect(screen.getByRole('button', { name: /删除 .* 任务/ })).toBeVisible();
   });
 
   it('queues only checked eligible library rows', async () => {
