@@ -151,11 +151,6 @@ export function analyzeCandidate(
   document: Document,
   policy = defaultCandidateProbePolicy(),
 ): CandidateAnalysis {
-  if (
-    document.querySelector('form[action*="login" i], #loginform, input[type="password"]')
-  ) {
-    return skipped('login_required');
-  }
   if (hasCaptcha(document)) return skipped('captcha');
   if (hasConsentGate(document)) return skipped('consent_required');
   if (

@@ -25,11 +25,6 @@ const policy: CandidateProbePolicy = {
 describe('candidate filtering', () => {
   it.each([
     [
-      'login form',
-      '<form id="loginform"><input type="password"></form>',
-      'login_required',
-    ],
-    [
       'captcha',
       '<iframe src="https://www.google.com/recaptcha/api2/anchor"></iframe>',
       'captcha',
@@ -66,6 +61,25 @@ describe('candidate filtering', () => {
 });
 
 describe('WordPress candidate analysis', () => {
+  it('accepts an otherwise valid candidate that also contains a login form', () => {
+    const html = readFileSync(
+      resolve(process.cwd(), 'tests/fixtures/wordpress-comment.html'),
+      'utf8',
+    ).replace(
+      '<body>',
+      '<body><form id="loginform" action="/login"><input type="password"></form>',
+    );
+
+    expect(analyzeCandidate(parse(html), policy)).toMatchObject({
+      publishable: true,
+      skipReason: '',
+      linkPlacement: 'website_field',
+      form: {
+        adapter: 'wordpress',
+      },
+    });
+  });
+
   it('extracts bounded context, discovered domains, and a confident form map', () => {
     const html = readFileSync(
       resolve(process.cwd(), 'tests/fixtures/wordpress-comment.html'),
