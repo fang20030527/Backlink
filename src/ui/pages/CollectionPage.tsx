@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import type { CollectionTask } from '../../collection/models';
 import type { MirrorTabSummary } from '../../platform/collection-controller';
-import type { UiApi, UiSnapshot } from '../api';
+import type { UiApi, UiOverviewSnapshot } from '../api';
 import {
   collectionStatusLabel,
   collectionTaskProgressLabel,
@@ -21,7 +21,7 @@ export function CollectionPage({
   onChanged,
 }: {
   api: UiApi;
-  snapshot: UiSnapshot;
+  snapshot: UiOverviewSnapshot;
   onChanged(): Promise<void>;
 }) {
   const project = snapshot.projects.find(
@@ -196,9 +196,7 @@ export function CollectionPage({
           const deleteTarget = task.targetDomains[0] ?? '未命名目标';
           const isRunning = task.status === 'collecting'
             || task.status === 'probing';
-          const storedCount = snapshot.library.records.filter((record) => (
-            record.collectionTaskId === task.id
-          )).length;
+          const storedCount = task.storedCount ?? null;
           return (
             <article className="task-row" key={task.id}>
               <div className="task-row__head">

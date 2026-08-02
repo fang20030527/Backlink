@@ -46,7 +46,6 @@ export class UiController {
 
   async dispatch(action: string, payload?: unknown): Promise<unknown> {
     switch (action) {
-      case 'getSnapshot': return this.snapshot();
       case 'getOverview': return this.overview();
       case 'pausePublishing': return this.pause();
       case 'startPublishing': return this.resume();
@@ -79,6 +78,8 @@ export class UiController {
           query,
         );
       }
+      case 'getLibraryItems': return this.requireCollection()
+        .libraryItems(this.idsFrom(payload));
       case 'getPublishingPage': {
         const query = validatePageQuery(payload as PageQuery);
         return this.requirePublishing().page(query);

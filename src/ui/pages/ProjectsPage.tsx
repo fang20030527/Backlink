@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { EVOLINK_DEEPSEEK_V4_PRESET } from '../../ai/providers';
 import type { ProjectConfig } from '../../core/models';
-import type { UiApi, UiSnapshot } from '../api';
+import type { UiApi, UiOverviewSnapshot } from '../api';
 import { ProjectForm } from '../components/ProjectForm';
 
 function newProject(): ProjectConfig {
@@ -36,7 +36,7 @@ export function ProjectsPage({
   onChanged,
 }: {
   api: UiApi;
-  snapshot: UiSnapshot;
+  snapshot: UiOverviewSnapshot;
   onChanged(): Promise<void>;
 }) {
   const draft = useMemo(newProject, []);

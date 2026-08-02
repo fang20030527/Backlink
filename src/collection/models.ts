@@ -32,6 +32,7 @@ export interface CollectionTask {
   resumeStatus: 'collecting' | 'probing' | '';
   pauseReason: string;
   capturedCount: number;
+  storedCount?: number;
   filteredCount: number;
   eligibleCount: number;
   consecutiveEmptyPages: number;

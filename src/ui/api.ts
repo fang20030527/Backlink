@@ -76,7 +76,6 @@ export interface UiSnapshot {
 }
 
 export interface UiApi {
-  getSnapshot(): Promise<UiSnapshot>;
   getOverview(): Promise<UiOverviewSnapshot>;
   getLibraryPage(query: LibraryPageQuery): Promise<LibraryPageResult>;
   getPublishingPage(query: PageQuery): Promise<PublishingPageResult>;
@@ -184,8 +183,11 @@ export function createRuntimeUiApi(
     await grantMirrorOrigin(tabId);
     return send('selectMirrorTab', { tabId });
   };
+  const libraryItems = (ids: string[]) => send<Array<{
+    id: string;
+    sourceUrl: string;
+  }>>('getLibraryItems', { ids });
   return {
-    getSnapshot: () => send('getSnapshot'),
     getOverview: () => send('getOverview'),
     getLibraryPage: (query) => send('getLibraryPage', query),
     getPublishingPage: (query) => send('getPublishingPage', query),
@@ -224,10 +226,7 @@ export function createRuntimeUiApi(
       kind,
     }),
     queueLibraryRecords: async (ids) => {
-      const snapshot = await send<UiSnapshot>('getSnapshot');
-      const selected = snapshot.library.records.filter((record) => (
-        ids.includes(record.id)
-      ));
+      const selected = await libraryItems(ids);
       const origins = [...new Set(selected.map((record) => (
         originPattern(record.sourceUrl)
       )))];
@@ -235,10 +234,7 @@ export function createRuntimeUiApi(
       return send('queueLibraryRecords', { ids });
     },
     reprobeLibraryRecords: async (ids) => {
-      const snapshot = await send<UiSnapshot>('getSnapshot');
-      const selected = snapshot.library.records.filter((record) => (
-        ids.includes(record.id)
-      ));
+      const selected = await libraryItems(ids);
       const origins = [...new Set(selected.map((record) => (
         originPattern(record.sourceUrl)
       )))];
@@ -250,16 +246,12 @@ export function createRuntimeUiApi(
     pausePublishing: () => send('pausePublishing'),
     openTask: (id) => send('openTask', { id }),
     fillAudit: async (id, comment) => {
-      const snapshot = await send<UiSnapshot>('getSnapshot');
-      const audit = snapshot.audits.find((item) => item.id === id);
-      if (!audit) throw new Error(`Audit not found: ${id}`);
+      const audit = await send<AuditItem>('getAuditItem', { id });
       await requireOrigins([originPattern(audit.url)]);
       await send('fillAudit', { id, comment });
     },
     verifyAudit: async (id) => {
-      const snapshot = await send<UiSnapshot>('getSnapshot');
-      const audit = snapshot.audits.find((item) => item.id === id);
-      if (!audit) throw new Error(`Audit not found: ${id}`);
+      const audit = await send<AuditItem>('getAuditItem', { id });
       await requireOrigins([originPattern(audit.url)]);
       await send('verifyAudit', { id });
     },

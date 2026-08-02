@@ -207,21 +207,13 @@ describe('runtime UI API', () => {
     const request = vi.fn().mockResolvedValue(true);
     const sendMessage = vi.fn(async (message: { action: string }) => ({
       ok: true,
-      data: message.action === 'getSnapshot'
-        ? {
-            library: {
-              records: [
-                {
-                  id: 'record-1',
-                  sourceUrl: 'https://blog.example/post/',
-                },
-                {
-                  id: 'record-2',
-                  sourceUrl: 'https://other.example/post/',
-                },
-              ],
+      data: message.action === 'getLibraryItems'
+        ? [
+            {
+              id: 'record-1',
+              sourceUrl: 'https://blog.example/post/',
             },
-          }
+          ]
         : 1,
     }));
     vi.stubGlobal('chrome', {
@@ -234,10 +226,40 @@ describe('runtime UI API', () => {
     expect(request).toHaveBeenCalledWith({
       origins: ['https://blog.example/*'],
     });
+    expect(sendMessage).toHaveBeenNthCalledWith(1, {
+      type: 'UI_ACTION',
+      action: 'getLibraryItems',
+      payload: { ids: ['record-1'] },
+    });
     expect(sendMessage).toHaveBeenLastCalledWith({
       type: 'UI_ACTION',
       action: 'reprobeLibraryRecords',
       payload: { ids: ['record-1'] },
+    });
+  });
+
+  it('reads one audit item before requesting fill permission', async () => {
+    const contains = vi.fn().mockResolvedValue(false);
+    const request = vi.fn().mockResolvedValue(true);
+    const sendMessage = vi.fn(async (message: { action: string }) => ({
+      ok: true,
+      data: message.action === 'getAuditItem'
+        ? { id: 'audit-1', url: 'https://notes.example/post/' }
+        : undefined,
+    }));
+    vi.stubGlobal('chrome', {
+      permissions: { contains, request },
+      runtime: { sendMessage },
+    });
+
+    await createRuntimeUiApi().fillAudit('audit-1', 'Relevant comment');
+
+    expect(sendMessage.mock.calls.map(([message]) => message.action)).toEqual([
+      'getAuditItem',
+      'fillAudit',
+    ]);
+    expect(request).toHaveBeenCalledWith({
+      origins: ['https://notes.example/*'],
     });
   });
 });

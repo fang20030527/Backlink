@@ -1,8 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { EXTENSION_BUILD_ID } from '../core/build';
-import { createRuntimeUiApi, type UiApi, type UiSnapshot } from './api';
+import {
+  createRuntimeUiApi,
+  type UiApi,
+  type UiOverviewSnapshot,
+} from './api';
 import { BuildMismatchRecovery } from './components/BuildMismatchRecovery';
 import { ConnectionRecovery } from './components/ConnectionRecovery';
+import { useOverviewPolling } from './hooks/useOverviewPolling';
 import { CollectionPage } from './pages/CollectionPage';
 import { LibraryPage } from './pages/LibraryPage';
 import { ProjectsPage } from './pages/ProjectsPage';
@@ -25,8 +30,8 @@ const tabs = [
 ] satisfies Array<{ id: TabId; label: string; mark: string }>;
 
 function normalizeProject(
-  project: UiSnapshot['projects'][number],
-): UiSnapshot['projects'][number] {
+  project: UiOverviewSnapshot['projects'][number],
+): UiOverviewSnapshot['projects'][number] {
   return {
     ...project,
     collectionMaxRows: project.collectionMaxRows ?? 1_000,
@@ -36,7 +41,9 @@ function normalizeProject(
   };
 }
 
-function normalizeSnapshot(snapshot: UiSnapshot): UiSnapshot {
+function normalizeOverview(
+  snapshot: UiOverviewSnapshot,
+): UiOverviewSnapshot {
   const storageModeSupported = snapshot.storageModeSupported
     ?? snapshot.settings.storageMode !== undefined;
   const storageMode = storageModeSupported
@@ -59,24 +66,25 @@ function normalizeSnapshot(snapshot: UiSnapshot): UiSnapshot {
       selectedTab: null,
       locatorHealth: null,
     },
-    library: snapshot.library ?? {
-      records: [],
-      defaultState: 'eligible',
-    },
-    publishing: snapshot.publishing ?? {
-      running: snapshot.running ?? false,
-      rows: [],
-      currentTask: snapshot.currentTask ?? null,
-      metrics: {
-        pending: snapshot.metrics.pending ?? 0,
-        skipped: snapshot.metrics.skipped ?? 0,
-        published: snapshot.metrics.published ?? 0,
-        pendingModeration: 0,
-        unknown: 0,
-        linkRemoved: 0,
-        failed: 0,
-      },
-    },
+    publishing: snapshot.publishing
+      ? {
+          ...snapshot.publishing,
+          auditCount: snapshot.publishing.auditCount ?? 0,
+        }
+      : {
+          running: false,
+          currentTask: null,
+          metrics: {
+            pending: 0,
+            skipped: 0,
+            published: 0,
+            pendingModeration: 0,
+            unknown: 0,
+            linkRemoved: 0,
+            failed: 0,
+          },
+          auditCount: 0,
+        },
     projects: snapshot.projects.map(normalizeProject),
     settings: {
       ...snapshot.settings,
@@ -87,35 +95,23 @@ function normalizeSnapshot(snapshot: UiSnapshot): UiSnapshot {
 
 export function App({ api = createRuntimeUiApi() }: { api?: UiApi }) {
   const [active, setActive] = useState<TabId>('collection');
-  const [snapshot, setSnapshot] = useState<UiSnapshot | null>(null);
-  const [error, setError] = useState('');
-
-  const refreshSnapshot = useCallback(async () => {
-    try {
-      const value = await api.getSnapshot();
-      const normalized = normalizeSnapshot(value);
-      setSnapshot(normalized);
-      setError('');
-      if (
-        normalized.buildId === EXTENSION_BUILD_ID
-        && normalized.collection.running
-      ) {
-        void api.wakeCollection().catch(() => undefined);
-      }
-      return true;
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : '无法读取扩展状态');
-      return false;
-    }
+  const loadOverview = useCallback(async () => {
+    return normalizeOverview(await api.getOverview());
   }, [api]);
+  const {
+    snapshot,
+    error,
+    refresh: refreshSnapshot,
+  } = useOverviewPolling(loadOverview);
 
   useEffect(() => {
-    void refreshSnapshot();
-    const refreshInterval = window.setInterval(() => {
-      void refreshSnapshot();
-    }, 2_000);
-    return () => window.clearInterval(refreshInterval);
-  }, [refreshSnapshot]);
+    if (
+      snapshot?.buildId === EXTENSION_BUILD_ID
+      && snapshot.collection.running
+    ) {
+      void api.wakeCollection().catch(() => undefined);
+    }
+  }, [api, snapshot?.buildId, snapshot?.collection.running]);
 
   if (error) {
     return (
@@ -218,8 +214,9 @@ export function App({ api = createRuntimeUiApi() }: { api?: UiApi }) {
       </div>
       <nav className="bottom-nav" aria-label="主导航">
         {tabs.map((tab) => {
-          const auditCount = tab.id === 'publishing' && snapshot.audits.length > 0
-            ? ` ${snapshot.audits.length}`
+          const auditCount = tab.id === 'publishing'
+            && snapshot.publishing.auditCount > 0
+            ? ` ${snapshot.publishing.auditCount}`
             : '';
           return (
             <button

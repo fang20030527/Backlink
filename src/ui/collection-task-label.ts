@@ -32,7 +32,7 @@ export function collectionTaskOptionLabel(task: CollectionTask): string {
 
 export function collectionTaskProgressLabel(
   task: CollectionTask,
-  storedCount: number,
+  storedCount: number | null,
 ): string {
   const lastProcessedPage = task.status === 'completed'
     ? Math.max(1, task.currentPage - 1)
@@ -40,7 +40,8 @@ export function collectionTaskProgressLabel(
   return [
     `已处理第 ${lastProcessedPage.toLocaleString()} 页`,
     `响应行 ${task.capturedCount.toLocaleString()}`,
-    `入库 ${storedCount.toLocaleString()} / ${task.maxRows.toLocaleString()}`,
+    `入库 ${storedCount === null ? '—' : storedCount.toLocaleString()}`
+      + ` / ${task.maxRows.toLocaleString()}`,
     `过滤 ${task.filteredCount.toLocaleString()}`,
     `符合 ${task.eligibleCount.toLocaleString()}`,
   ].join(' · ');

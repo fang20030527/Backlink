@@ -67,6 +67,7 @@ function reconcileProbeCounts(
   ));
   return {
     ...task,
+    storedCount: taskRecords.length,
     eligibleCount: taskRecords.filter(
       ({ state }) => state === 'eligible',
     ).length,
@@ -190,6 +191,7 @@ export class CollectionRunner {
       ...task,
       currentPage: task.currentPage + 1,
       capturedCount: task.capturedCount + parsed.length,
+      storedCount: (task.storedCount ?? existing.length) + records.length,
       filteredCount: task.filteredCount + filteredAdded,
       consecutiveEmptyPages: newFirstLayerCandidates === 0
         ? task.consecutiveEmptyPages + 1

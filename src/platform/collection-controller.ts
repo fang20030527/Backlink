@@ -160,6 +160,14 @@ export class CollectionController {
     };
   }
 
+  async libraryItems(
+    ids: string[],
+  ): Promise<Array<{ id: string; sourceUrl: string }>> {
+    return (await this.options.collection.libraryRecordsByIds(ids)).map(
+      ({ id, sourceUrl }) => ({ id, sourceUrl }),
+    );
+  }
+
   reprobeLibraryRecords(ids: string[]): Promise<number> {
     return this.options.collection.reprobeLibraryRecords(ids);
   }

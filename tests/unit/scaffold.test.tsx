@@ -2,15 +2,12 @@ import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { EXTENSION_BUILD_ID } from '../../src/core/build';
 import { App } from '../../src/ui/App';
-import type { UiApi, UiSnapshot } from '../../src/ui/api';
+import type { UiApi, UiOverviewSnapshot } from '../../src/ui/api';
 
-const emptySnapshot: UiSnapshot = {
+const emptySnapshot: UiOverviewSnapshot = {
   buildId: EXTENSION_BUILD_ID,
-  running: false,
   activeProjectId: '',
   storageModeSupported: true,
-  metrics: { pending: 0, skipped: 0, published: 0 },
-  currentTask: null,
   localData: {
     queue: 0,
     published: 0,
@@ -24,10 +21,8 @@ const emptySnapshot: UiSnapshot = {
     selectedTab: null,
     locatorHealth: null,
   },
-  library: { records: [], defaultState: 'eligible' },
   publishing: {
     running: false,
-    rows: [],
     currentTask: null,
     metrics: {
       pending: 0,
@@ -38,8 +33,8 @@ const emptySnapshot: UiSnapshot = {
       linkRemoved: 0,
       failed: 0,
     },
+    auditCount: 0,
   },
-  audits: [],
   projects: [],
   settings: {
     storageMode: 'local',
@@ -58,8 +53,8 @@ const emptySnapshot: UiSnapshot = {
 describe('Side Panel shell', () => {
   it('shows the five independent primary destinations after loading', async () => {
     const api = {
-      getSnapshot: async () => emptySnapshot,
-    } as UiApi;
+      getOverview: async () => emptySnapshot,
+    } as unknown as UiApi;
     render(<App api={api} />);
 
     for (const label of ['采集', '外链库', '发布', '项目', '设置']) {

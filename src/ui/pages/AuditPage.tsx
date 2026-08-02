@@ -1,18 +1,46 @@
-import { useEffect, useState } from 'react';
-import type { UiApi, UiSnapshot } from '../api';
+import { useEffect, useRef, useState } from 'react';
+import type { AuditItem, UiApi } from '../api';
 
 export function AuditPage({
   api,
-  snapshot,
   onChanged,
 }: {
   api: UiApi;
-  snapshot: UiSnapshot;
   onChanged(): Promise<void>;
 }) {
-  const item = snapshot.audits[0] ?? null;
+  const [page, setPage] = useState(0);
+  const [item, setItem] = useState<AuditItem | null>(null);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [detailError, setDetailError] = useState('');
+  const [retryVersion, setRetryVersion] = useState(0);
+  const requestGeneration = useRef(0);
   const [comment, setComment] = useState(item?.comment ?? '');
   const [feedback, setFeedback] = useState('');
+
+  useEffect(() => {
+    const generation = requestGeneration.current + 1;
+    requestGeneration.current = generation;
+    setLoading(true);
+    setDetailError('');
+    void api.getAuditPage({ page, pageSize: 1 }).then((result) => {
+      if (requestGeneration.current !== generation) return;
+      setItem(result.rows[0] ?? null);
+      setTotal(result.total);
+    }).catch((reason: unknown) => {
+      if (requestGeneration.current !== generation) return;
+      setDetailError(
+        reason instanceof Error ? reason.message : '无法读取审核队列',
+      );
+    }).finally(() => {
+      if (requestGeneration.current === generation) setLoading(false);
+    });
+    return () => {
+      if (requestGeneration.current === generation) {
+        requestGeneration.current += 1;
+      }
+    };
+  }, [api, page, retryVersion]);
 
   useEffect(() => {
     setComment(item?.comment ?? '');
@@ -25,18 +53,36 @@ export function AuditPage({
       await action();
       setFeedback(success);
       await onChanged();
+      setRetryVersion((value) => value + 1);
     } catch (reason) {
       setFeedback(reason instanceof Error ? reason.message : '操作失败');
     }
   }
 
-  if (!item) {
+  if (loading && !item) {
+    return <p className="empty-copy">正在读取审核队列…</p>;
+  }
+
+  if (!item && !detailError) {
     return (
       <section className="page empty-state">
         <span className="empty-mark">✓</span>
         <h1>审核队列已清空</h1>
         <p>半自动生成的评论会在这里等待你确认。</p>
       </section>
+    );
+  }
+  if (!item) {
+    return (
+      <div className="page-local-error" role="alert">
+        <span>{detailError}</span>
+        <button
+          type="button"
+          onClick={() => setRetryVersion((value) => value + 1)}
+        >
+          重试
+        </button>
+      </div>
     );
   }
 
@@ -47,7 +93,7 @@ export function AuditPage({
           <span className="eyebrow">Human review</span>
           <h1 id="audit-title">待审核评论</h1>
         </div>
-        <span className="counter">1 / {snapshot.audits.length}</span>
+        <span className="counter">{page + 1} / {total}</span>
       </header>
 
       <article className="audit-card">
@@ -105,6 +151,34 @@ export function AuditPage({
         </button>
       </div>
       {feedback && <p className="action-feedback" role="status">{feedback}</p>}
+      {detailError && (
+        <div className="page-local-error" role="alert">
+          <span>{detailError}</span>
+          <button
+            type="button"
+            onClick={() => setRetryVersion((value) => value + 1)}
+          >
+            重试
+          </button>
+        </div>
+      )}
+      <nav className="pager" aria-label="审核队列分页">
+        <button
+          type="button"
+          disabled={loading || page === 0}
+          onClick={() => setPage((value) => Math.max(0, value - 1))}
+        >
+          上一页
+        </button>
+        <span>第 {page + 1} / {Math.max(1, total)} 页</span>
+        <button
+          type="button"
+          disabled={loading || page + 1 >= total}
+          onClick={() => setPage((value) => value + 1)}
+        >
+          下一页
+        </button>
+      </nav>
     </section>
   );
 }

@@ -3,7 +3,7 @@ import {
   EVOLINK_DEEPSEEK_V4_PRESET,
   getAiProviderPreset,
 } from '../../ai/providers';
-import type { UiApi, UiSnapshot } from '../api';
+import type { UiApi, UiOverviewSnapshot } from '../api';
 import { useAsyncAction } from '../hooks/useAsyncAction';
 
 export function SettingsPage({
@@ -12,7 +12,7 @@ export function SettingsPage({
   onChanged,
 }: {
   api: UiApi;
-  snapshot: UiSnapshot;
+  snapshot: UiOverviewSnapshot;
   onChanged(): Promise<void>;
 }) {
   const [settings, setSettings] = useState(snapshot.settings);
@@ -30,7 +30,7 @@ export function SettingsPage({
     await onChanged();
   };
   const updateStorageMode = (
-    storageMode: UiSnapshot['settings']['storageMode'],
+    storageMode: UiOverviewSnapshot['settings']['storageMode'],
   ) => {
     saveAction.reset();
     googleAction.reset();
@@ -38,7 +38,7 @@ export function SettingsPage({
     setSettings((current) => ({ ...current, storageMode }));
   };
   const updateProvider = (
-    provider: UiSnapshot['settings']['aiProvider'],
+    provider: UiOverviewSnapshot['settings']['aiProvider'],
   ) => {
     const preset = getAiProviderPreset(provider);
     setSettings((current) => ({
@@ -72,7 +72,7 @@ export function SettingsPage({
             value={settings.storageMode}
             disabled={!snapshot.storageModeSupported}
             onChange={(event) => updateStorageMode(
-              event.target.value as UiSnapshot['settings']['storageMode'],
+              event.target.value as UiOverviewSnapshot['settings']['storageMode'],
             )}
           >
             <option value="local">本地 Excel</option>
@@ -197,7 +197,7 @@ export function SettingsPage({
           <select
             value={settings.aiProvider}
             onChange={(event) => updateProvider(
-              event.target.value as UiSnapshot['settings']['aiProvider'],
+              event.target.value as UiOverviewSnapshot['settings']['aiProvider'],
             )}
           >
             <option value="gemini">Gemini</option>

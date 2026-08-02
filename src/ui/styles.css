@@ -439,6 +439,31 @@ button:disabled {
 .queue-list { margin-top: 16px; }
 .queue-list article { display: grid; grid-template-columns: 1fr auto; gap: 4px; }
 .queue-list small { grid-column: 1 / -1; color: var(--muted); overflow-wrap: anywhere; }
+.pager {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 8px;
+  align-items: center;
+  margin-top: 12px;
+}
+.pager span {
+  color: var(--muted);
+  font-family: ui-monospace, monospace;
+  font-size: 10px;
+  text-align: center;
+}
+.page-local-error {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  margin: 10px 0;
+  padding: 9px 10px;
+  border: 1px solid var(--ember);
+  background: #fff4e8;
+  color: #762800;
+  font-size: 10px;
+}
 .mirror-settings-card { grid-template-columns: 1fr; border-left-color: #d29cff; }
 .locator-health { display: flex; gap: 6px; flex-wrap: wrap; }
 .locator-health span { padding: 5px; background: rgb(255 255 255 / 10%); color: white; }

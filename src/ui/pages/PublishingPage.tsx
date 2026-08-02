@@ -1,5 +1,6 @@
-import { useState } from 'react';
-import type { UiApi, UiSnapshot } from '../api';
+import { useEffect, useRef, useState } from 'react';
+import type { PublishingPageResult } from '../../platform/publishing-controller';
+import type { UiApi, UiOverviewSnapshot } from '../api';
 import { StatusCard } from '../components/StatusCard';
 import { AuditPage } from './AuditPage';
 
@@ -9,11 +10,42 @@ export function PublishingPage({
   onChanged,
 }: {
   api: UiApi;
-  snapshot: UiSnapshot;
+  snapshot: UiOverviewSnapshot;
   onChanged(): Promise<void>;
 }) {
   const [tab, setTab] = useState<'queue' | 'audit'>('queue');
   const [error, setError] = useState('');
+  const [page, setPage] = useState(0);
+  const [queue, setQueue] = useState<PublishingPageResult | null>(null);
+  const [queueError, setQueueError] = useState('');
+  const [queueLoading, setQueueLoading] = useState(true);
+  const [retryVersion, setRetryVersion] = useState(0);
+  const requestGeneration = useRef(0);
+  const pageCount = Math.max(1, Math.ceil((queue?.total ?? 0) / 100));
+
+  useEffect(() => {
+    if (tab !== 'queue') return;
+    const generation = requestGeneration.current + 1;
+    requestGeneration.current = generation;
+    setQueueLoading(true);
+    setQueueError('');
+    void api.getPublishingPage({ page, pageSize: 100 }).then((value) => {
+      if (requestGeneration.current === generation) setQueue(value);
+    }).catch((reason: unknown) => {
+      if (requestGeneration.current !== generation) return;
+      setQueueError(
+        reason instanceof Error ? reason.message : '无法读取发布队列',
+      );
+    }).finally(() => {
+      if (requestGeneration.current === generation) setQueueLoading(false);
+    });
+    return () => {
+      if (requestGeneration.current === generation) {
+        requestGeneration.current += 1;
+      }
+    };
+  }, [api, page, retryVersion, tab]);
+
   async function toggle(): Promise<void> {
     try {
       setError('');
@@ -49,11 +81,11 @@ export function PublishingPage({
           role="tab"
           aria-selected={tab === 'audit'}
           onClick={() => setTab('audit')}
-        >待审核 {snapshot.audits.length}</button>
+        >待审核 {snapshot.publishing.auditCount}</button>
       </div>
 
       {tab === 'audit' ? (
-        <AuditPage api={api} snapshot={snapshot} onChanged={onChanged} />
+        <AuditPage api={api} onChanged={onChanged} />
       ) : (
         <>
           <div className="metric-grid metric-grid--four">
@@ -94,8 +126,22 @@ export function PublishingPage({
             </button>
           </div>
           {error && <p className="action-feedback action-feedback--error" role="alert">{error}</p>}
+          {queueError && (
+            <div className="page-local-error" role="alert">
+              <span>{queueError}</span>
+              <button
+                type="button"
+                onClick={() => setRetryVersion((value) => value + 1)}
+              >
+                重试
+              </button>
+            </div>
+          )}
+          {queueLoading && !queue && (
+            <p className="empty-copy">正在读取发布队列…</p>
+          )}
           <div className="queue-list">
-            {snapshot.publishing.rows.slice(0, 20).map((row) => (
+            {(queue?.rows ?? []).map((row) => (
               <article key={row.id}>
                 <strong>{row.sourceDomain}</strong>
                 <span>{row.status}</span>
@@ -103,6 +149,23 @@ export function PublishingPage({
               </article>
             ))}
           </div>
+          <nav className="pager" aria-label="发布队列分页">
+            <button
+              type="button"
+              disabled={queueLoading || page === 0}
+              onClick={() => setPage((value) => Math.max(0, value - 1))}
+            >
+              上一页
+            </button>
+            <span>第 {page + 1} / {pageCount} 页</span>
+            <button
+              type="button"
+              disabled={queueLoading || page + 1 >= pageCount}
+              onClick={() => setPage((value) => value + 1)}
+            >
+              下一页
+            </button>
+          </nav>
         </>
       )}
     </section>

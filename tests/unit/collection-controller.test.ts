@@ -127,6 +127,22 @@ describe('CollectionController', () => {
     expect(result.targetDomains).toEqual(['target.example']);
     expect(result.filterReasons).toEqual(['not_blog']);
   });
+
+  it('reads only selected library items for permission checks', async () => {
+    const selected = [libraryRecord(1), libraryRecord(2)];
+    const libraryRecordsByIds = vi.fn().mockResolvedValue(selected);
+    const controller = new CollectionController({
+      collection: { libraryRecordsByIds } as never,
+      mirror: {} as never,
+    });
+
+    await expect(controller.libraryItems(['row-1', 'row-2']))
+      .resolves.toEqual([
+        { id: 'row-1', sourceUrl: 'https://source.example/1' },
+        { id: 'row-2', sourceUrl: 'https://source.example/2' },
+      ]);
+    expect(libraryRecordsByIds).toHaveBeenCalledWith(['row-1', 'row-2']);
+  });
 });
 
 describe('separate workflow controllers', () => {

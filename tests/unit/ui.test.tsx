@@ -9,7 +9,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EXTENSION_BUILD_ID } from '../../src/core/build';
 import { App } from '../../src/ui/App';
 import { LibraryPage } from '../../src/ui/pages/LibraryPage';
-import type { UiApi, UiSnapshot } from '../../src/ui/api';
+import type {
+  UiApi,
+  UiOverviewSnapshot,
+  UiSnapshot,
+} from '../../src/ui/api';
 
 const snapshot: UiSnapshot = {
   buildId: EXTENSION_BUILD_ID,
@@ -149,10 +153,25 @@ const snapshot: UiSnapshot = {
   },
 };
 
+const overview: UiOverviewSnapshot = {
+  buildId: snapshot.buildId,
+  activeProjectId: snapshot.activeProjectId,
+  storageModeSupported: snapshot.storageModeSupported,
+  localData: snapshot.localData,
+  collection: snapshot.collection,
+  publishing: {
+    running: snapshot.publishing.running,
+    currentTask: snapshot.publishing.currentTask,
+    metrics: snapshot.publishing.metrics,
+    auditCount: snapshot.audits.length,
+  },
+  projects: snapshot.projects,
+  settings: snapshot.settings,
+};
+
 function fakeApi(): UiApi {
   return {
-    getSnapshot: vi.fn().mockResolvedValue(snapshot),
-    getOverview: vi.fn().mockResolvedValue(snapshot),
+    getOverview: vi.fn().mockResolvedValue(overview),
     getLibraryPage: vi.fn().mockResolvedValue({
       rows: snapshot.library.records,
       total: snapshot.library.records.length,
@@ -227,13 +246,13 @@ describe('Side Panel workflow', () => {
       await act(async () => {
         await Promise.resolve();
       });
-      expect(api.getSnapshot).toHaveBeenCalledOnce();
+      expect(api.getOverview).toHaveBeenCalledOnce();
 
       await act(async () => {
         vi.advanceTimersByTime(2_000);
         await Promise.resolve();
       });
-      expect(api.getSnapshot).toHaveBeenCalledTimes(2);
+      expect(api.getOverview).toHaveBeenCalledTimes(2);
     } finally {
       vi.useRealTimers();
     }
@@ -249,6 +268,69 @@ describe('Side Panel workflow', () => {
     }
     expect(screen.queryByRole('button', { name: '运行' }))
       .not.toBeInTheDocument();
+  });
+
+  it('loads library rows only after opening the library page', async () => {
+    const api = fakeApi();
+    render(<App api={api} />);
+
+    await screen.findByRole('heading', { name: '外链采集' });
+    expect(api.getLibraryPage).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: '外链库' }));
+    await waitFor(() => expect(api.getLibraryPage).toHaveBeenCalledWith({
+      page: 0,
+      pageSize: 100,
+      taskId: 'collection-1',
+      state: 'eligible',
+      targetDomain: '',
+      filterReason: '',
+    }));
+  });
+
+  it('loads only the active publishing subview', async () => {
+    const api = fakeApi();
+    render(<App api={api} />);
+
+    await screen.findByRole('heading', { name: '外链采集' });
+    fireEvent.click(screen.getByRole('button', { name: /^发布/ }));
+    await waitFor(() => expect(api.getPublishingPage).toHaveBeenCalledWith({
+      page: 0,
+      pageSize: 100,
+    }));
+    expect(api.getAuditPage).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('tab', { name: /待审核/ }));
+    await waitFor(() => expect(api.getAuditPage).toHaveBeenCalledWith({
+      page: 0,
+      pageSize: 1,
+    }));
+  });
+
+  it('retains the last library page when the next page fails', async () => {
+    const api = fakeApi();
+    vi.mocked(api.getLibraryPage)
+      .mockResolvedValueOnce({
+        rows: snapshot.library.records,
+        total: 101,
+        page: 0,
+        pageSize: 100,
+        targetDomains: [],
+        filterReasons: [],
+      })
+      .mockRejectedValueOnce(new Error('分页读取失败'));
+    render(<App api={api} />);
+    fireEvent.click(await screen.findByRole('button', { name: '外链库' }));
+
+    expect(await screen.findByRole('checkbox', {
+      name: /blog\.example/,
+    })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '下一页' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('分页读取失败');
+    expect(screen.getByRole('checkbox', { name: /blog\.example/ }))
+      .toBeVisible();
+    expect(screen.getByRole('button', { name: '重试' })).toBeEnabled();
   });
 
   it('creates a multi-domain task from the selected tab', async () => {
@@ -319,30 +401,20 @@ describe('Side Panel workflow', () => {
   it('distinguishes response rows, stored rows, and the last processed page', async () => {
     const api = fakeApi();
     const baseTask = snapshot.collection.tasks[0];
-    const baseRecord = snapshot.library.records[0];
-    if (!baseTask || !baseRecord) throw new Error('Expected UI test fixtures');
+    if (!baseTask) throw new Error('Expected UI test fixtures');
     const completedTask = {
       ...baseTask,
       currentPage: 12,
       maxRows: 1_000,
       capturedCount: 1_100,
+      storedCount: 2,
       status: 'completed' as const,
     };
-    const secondRecord = {
-      ...baseRecord,
-      id: 'library-2',
-      sourceUrl: 'https://second.example/post/',
-      sourceDomain: 'second.example',
-    };
-    vi.mocked(api.getSnapshot).mockResolvedValue({
-      ...snapshot,
+    vi.mocked(api.getOverview).mockResolvedValue({
+      ...overview,
       collection: {
         ...snapshot.collection,
         tasks: [completedTask],
-      },
-      library: {
-        ...snapshot.library,
-        records: [baseRecord, secondRecord],
       },
     });
 
@@ -361,8 +433,8 @@ describe('Side Panel workflow', () => {
       targetDomains: ['pokerogue.io'],
       status: 'completed' as const,
     };
-    vi.mocked(api.getSnapshot).mockResolvedValue({
-      ...snapshot,
+    vi.mocked(api.getOverview).mockResolvedValue({
+      ...overview,
       collection: { ...snapshot.collection, tasks: [completed] },
     });
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
@@ -377,7 +449,7 @@ describe('Side Panel workflow', () => {
     expect(confirm).toHaveBeenCalledWith(expect.stringContaining(
       '只删除任务记录，外链库数据会保留',
     ));
-    await waitFor(() => expect(api.getSnapshot).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(api.getOverview).toHaveBeenCalledTimes(2));
   });
 
   it('keeps the task when deletion confirmation is cancelled', async () => {
@@ -394,8 +466,8 @@ describe('Side Panel workflow', () => {
 
   it('requires an active task to be stopped before deletion', async () => {
     const api = fakeApi();
-    vi.mocked(api.getSnapshot).mockResolvedValue({
-      ...snapshot,
+    vi.mocked(api.getOverview).mockResolvedValue({
+      ...overview,
       collection: {
         ...snapshot.collection,
         tasks: [{
@@ -430,11 +502,14 @@ describe('Side Panel workflow', () => {
     const api = fakeApi();
     render(<App api={api} />);
     fireEvent.click(await screen.findByRole('button', { name: '外链库' }));
-    fireEvent.click(screen.getByRole('checkbox', { name: /blog\.example/ }));
+    fireEvent.click(await screen.findByRole('checkbox', {
+      name: /blog\.example/,
+    }));
     fireEvent.click(screen.getByRole('button', { name: '加入发布队列' }));
 
     await waitFor(() => expect(api.queueLibraryRecords)
       .toHaveBeenCalledWith(['library-1']));
+    expect(await screen.findByText('已处理 1 条记录')).toBeVisible();
   });
 
   it('defaults the library to the newest task with distinguishable labels', async () => {
@@ -451,8 +526,8 @@ describe('Side Panel workflow', () => {
       createdAt: '2026-08-01T06:42:00.000Z',
       updatedAt: '2026-08-01T06:57:00.000Z',
     };
-    vi.mocked(api.getSnapshot).mockResolvedValue({
-      ...snapshot,
+    vi.mocked(api.getOverview).mockResolvedValue({
+      ...overview,
       collection: {
         ...snapshot.collection,
         tasks: [baseTask, latestTask],
@@ -489,8 +564,8 @@ describe('Side Panel workflow', () => {
       createdAt: '2026-08-01T06:41:08.936Z',
       updatedAt: '2026-08-01T09:02:54.582Z',
     };
-    vi.mocked(api.getSnapshot).mockResolvedValue({
-      ...snapshot,
+    vi.mocked(api.getOverview).mockResolvedValue({
+      ...overview,
       collection: {
         ...snapshot.collection,
         tasks: [createdLaterButFinishedEarlier, resumedAndFinishedLater],
@@ -507,7 +582,7 @@ describe('Side Panel workflow', () => {
     const api = fakeApi();
     const onChanged = vi.fn().mockResolvedValue(undefined);
     const { rerender } = render(
-      <LibraryPage api={api} snapshot={snapshot} onChanged={onChanged} />,
+      <LibraryPage api={api} snapshot={overview} onChanged={onChanged} />,
     );
     fireEvent.change(screen.getByLabelText('采集任务'), {
       target: { value: '' },
@@ -517,7 +592,7 @@ describe('Side Panel workflow', () => {
       <LibraryPage
         api={api}
         snapshot={{
-          ...snapshot,
+          ...overview,
           collection: {
             ...snapshot.collection,
             tasks: snapshot.collection.tasks.map((task) => ({
@@ -544,7 +619,7 @@ describe('Side Panel workflow', () => {
       updatedAt: '2026-08-01T09:00:00.000Z',
     };
     const initialSnapshot = {
-      ...snapshot,
+      ...overview,
       collection: {
         ...snapshot.collection,
         tasks: [baseTask, newerTask],
@@ -608,32 +683,24 @@ describe('Side Panel workflow', () => {
       createdAt: '2026-07-29T00:00:00.000Z',
       updatedAt: '2026-07-29T00:10:00.000Z',
     };
-    vi.mocked(api.getSnapshot).mockResolvedValue({
-      ...snapshot,
+    vi.mocked(api.getOverview).mockResolvedValue({
+      ...overview,
       collection: {
         ...snapshot.collection,
         tasks: [baseTask, otherTask],
       },
-      library: {
-        ...snapshot.library,
-        records: [
-          {
-            ...baseRecord,
-            state: 'filtered_out',
-            filterReason: 'domain_probe_limit',
-          },
-          {
-            ...baseRecord,
-            id: 'library-other',
-            collectionTaskId: otherTask.id,
-            targetDomain: 'other.example',
-            sourceUrl: 'https://other.example/post/',
-            sourceDomain: 'other.example',
-            state: 'filtered_out',
-            filterReason: 'domain_deduplicated',
-          },
-        ],
-      },
+    });
+    vi.mocked(api.getLibraryPage).mockResolvedValue({
+      rows: [{
+        ...baseRecord,
+        state: 'filtered_out',
+        filterReason: 'domain_probe_limit',
+      }],
+      total: 1,
+      page: 0,
+      pageSize: 100,
+      targetDomains: ['one.example'],
+      filterReasons: ['domain_probe_limit'],
     });
     render(<App api={api} />);
     fireEvent.click(await screen.findByRole('button', { name: '外链库' }));
@@ -641,7 +708,7 @@ describe('Side Panel workflow', () => {
       target: { value: '' },
     });
 
-    expect(screen.getByRole('option', { name: 'domain_probe_limit' }))
+    expect(await screen.findByRole('option', { name: 'domain_probe_limit' }))
       .toBeVisible();
     expect(screen.queryByRole('option', { name: 'domain_deduplicated' }))
       .not.toBeInTheDocument();
@@ -651,7 +718,9 @@ describe('Side Panel workflow', () => {
     const api = fakeApi();
     render(<App api={api} />);
     fireEvent.click(await screen.findByRole('button', { name: '外链库' }));
-    fireEvent.click(screen.getByRole('checkbox', { name: /blog\.example/ }));
+    fireEvent.click(await screen.findByRole('checkbox', {
+      name: /blog\.example/,
+    }));
     expect(screen.getByText('已选择 1')).toBeVisible();
 
     fireEvent.change(screen.getByLabelText('状态'), {
@@ -677,7 +746,7 @@ describe('Side Panel workflow', () => {
       storageMode: _storageMode,
       ...legacySettings
     } = currentSettings;
-    api.getSnapshot = vi.fn().mockResolvedValue({
+    api.getOverview = vi.fn().mockResolvedValue({
       ...legacyRoot,
       settings: legacySettings,
     } as unknown as UiSnapshot);
@@ -700,8 +769,8 @@ describe('Side Panel workflow', () => {
     const api = fakeApi();
     const reloadExtension = vi.fn();
     Object.assign(api, { reloadExtension });
-    api.getSnapshot = vi.fn().mockResolvedValue({
-      ...snapshot,
+    api.getOverview = vi.fn().mockResolvedValue({
+      ...overview,
       buildId: 'stale-background-build',
     } as unknown as UiSnapshot);
 
@@ -721,7 +790,7 @@ describe('Side Panel workflow', () => {
   it('blocks a background that does not report build provenance', async () => {
     const api = fakeApi();
     const { buildId: _buildId, ...legacySnapshot } = snapshot;
-    api.getSnapshot = vi.fn().mockResolvedValue(
+    api.getOverview = vi.fn().mockResolvedValue(
       legacySnapshot as unknown as UiSnapshot,
     );
 
@@ -745,8 +814,8 @@ describe('Side Panel workflow', () => {
       extraSpamDomainTokens: _extraSpamDomainTokens,
       ...legacyProject
     } = currentProject;
-    api.getSnapshot = vi.fn().mockResolvedValue({
-      ...snapshot,
+    api.getOverview = vi.fn().mockResolvedValue({
+      ...overview,
       projects: [legacyProject],
     } as unknown as UiSnapshot);
     render(<App api={api} />);
@@ -765,7 +834,7 @@ describe('Side Panel workflow', () => {
 
   it('reauthorizes Google directly from a failed initial snapshot', async () => {
     const api = fakeApi();
-    api.getSnapshot = vi.fn()
+    api.getOverview = vi.fn()
       .mockRejectedValueOnce(
         new Error('当前浏览器需要 Web 授权，请点击“连接 Google”重新授权'),
       )
@@ -778,12 +847,12 @@ describe('Side Panel workflow', () => {
 
     await waitFor(() => expect(api.connectGoogle).toHaveBeenCalledOnce());
     expect(await screen.findByText('1,284')).toBeVisible();
-    expect(api.getSnapshot).toHaveBeenCalledTimes(2);
+    expect(api.getOverview).toHaveBeenCalledTimes(2);
   });
 
   it('reports when retry still cannot read the snapshot', async () => {
     const api = fakeApi();
-    api.getSnapshot = vi.fn().mockRejectedValue(
+    api.getOverview = vi.fn().mockRejectedValue(
       new Error('当前浏览器需要 Web 授权，请点击“连接 Google”重新授权'),
     );
     render(<App api={api} />);
@@ -799,8 +868,8 @@ describe('Side Panel workflow', () => {
 
   it('keeps navigation available when the Google queue is unavailable', async () => {
     const api = fakeApi();
-    api.getSnapshot = vi.fn().mockResolvedValue({
-      ...snapshot,
+    api.getOverview = vi.fn().mockResolvedValue({
+      ...overview,
       connectionError:
         '当前浏览器需要 Web 授权，请点击“连接 Google”重新授权',
     });
@@ -817,9 +886,9 @@ describe('Side Panel workflow', () => {
 
   it('retries a rate-limited snapshot without asking for reauthorization', async () => {
     const api = fakeApi();
-    api.getSnapshot = vi.fn()
+    api.getOverview = vi.fn()
       .mockResolvedValueOnce({
-        ...snapshot,
+        ...overview,
         connectionError:
           'Google Sheets 请求过于频繁，请等待约 1 分钟后重试',
       })
@@ -831,7 +900,7 @@ describe('Side Panel workflow', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: '重试' }));
 
-    await waitFor(() => expect(api.getSnapshot).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(api.getOverview).toHaveBeenCalledTimes(2));
     expect(screen.queryByText('Google Sheets 请求暂时受限'))
       .not.toBeInTheDocument();
     expect(api.connectGoogle).not.toHaveBeenCalled();
@@ -839,10 +908,10 @@ describe('Side Panel workflow', () => {
 
   it('refreshes the side-panel snapshot after saving a project', async () => {
     const api = fakeApi();
-    api.getSnapshot = vi.fn()
+    api.getOverview = vi.fn()
       .mockResolvedValueOnce(snapshot)
       .mockResolvedValueOnce({
-        ...snapshot,
+        ...overview,
         projects: [{ ...snapshot.projects[0], name: 'Updated Games' }],
       });
     render(<App api={api} />);
@@ -850,7 +919,7 @@ describe('Side Panel workflow', () => {
     fireEvent.click(screen.getByRole('button', { name: '项目' }));
     fireEvent.click(screen.getByRole('button', { name: '保存项目' }));
 
-    await waitFor(() => expect(api.getSnapshot).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(api.getOverview).toHaveBeenCalledTimes(2));
     fireEvent.click(screen.getByRole('button', { name: '采集' }));
     expect(screen.getByText('Updated Games')).toBeVisible();
   });
@@ -873,7 +942,9 @@ describe('Side Panel workflow', () => {
     fireEvent.click(screen.getByRole('button', { name: /^发布/ }));
     fireEvent.click(screen.getByRole('tab', { name: /待审核/ }));
 
-    const textbox = screen.getByRole('textbox', { name: '评论内容' });
+    const textbox = await screen.findByRole('textbox', {
+      name: '评论内容',
+    });
     fireEvent.change(textbox, { target: { value: 'Edited relevant comment.' } });
     fireEvent.click(screen.getByRole('button', { name: '填入页面' }));
 
@@ -881,6 +952,7 @@ describe('Side Panel workflow', () => {
       'queue-2',
       'Edited relevant comment.',
     ));
+    await waitFor(() => expect(api.getOverview).toHaveBeenCalledTimes(2));
   });
 
   it('saves an API key from a password field without requiring it in snapshots', async () => {
@@ -901,8 +973,8 @@ describe('Side Panel workflow', () => {
 
   it('shows local storage controls without Google connection fields', async () => {
     const api = fakeApi();
-    api.getSnapshot = vi.fn().mockResolvedValue({
-      ...snapshot,
+    api.getOverview = vi.fn().mockResolvedValue({
+      ...overview,
       settings: {
         ...snapshot.settings,
         storageMode: 'local',
@@ -928,8 +1000,8 @@ describe('Side Panel workflow', () => {
   it('reports local Excel export progress and success', async () => {
     const api = fakeApi();
     let finish!: () => void;
-    api.getSnapshot = vi.fn().mockResolvedValue({
-      ...snapshot,
+    api.getOverview = vi.fn().mockResolvedValue({
+      ...overview,
       settings: { ...snapshot.settings, storageMode: 'local' },
     });
     api.exportLocalExcel = vi.fn(() => new Promise<void>((resolve) => {
@@ -1091,8 +1163,8 @@ describe('Side Panel workflow', () => {
 
   it('offers a complete project form when no project exists yet', async () => {
     const api = fakeApi();
-    api.getSnapshot = vi.fn().mockResolvedValue({
-      ...snapshot,
+    api.getOverview = vi.fn().mockResolvedValue({
+      ...overview,
       activeProjectId: '',
       projects: [],
     });

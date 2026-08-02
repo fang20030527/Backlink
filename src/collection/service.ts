@@ -109,6 +109,7 @@ export class CollectionService {
       resumeStatus: '',
       pauseReason: '',
       capturedCount: 0,
+      storedCount: 0,
       filteredCount: 0,
       eligibleCount: 0,
       consecutiveEmptyPages: 0,
@@ -144,6 +145,18 @@ export class CollectionService {
   async libraryRecords(projectId?: string): Promise<BacklinkLibraryRecord[]> {
     const { stores } = await this.resolveStores();
     return stores.library.list(projectId);
+  }
+
+  async libraryRecordsByIds(
+    ids: string[],
+  ): Promise<BacklinkLibraryRecord[]> {
+    const { stores } = await this.resolveStores();
+    const rows = await Promise.all(
+      [...new Set(ids)].map((id) => stores.library.get(id)),
+    );
+    return rows.filter(
+      (row): row is BacklinkLibraryRecord => row !== null,
+    );
   }
 
   async reprobeLibraryRecords(ids: string[]): Promise<number> {
