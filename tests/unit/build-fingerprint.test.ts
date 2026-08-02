@@ -27,6 +27,11 @@ async function fixtureRoot(): Promise<string> {
 }
 
 describe('collection build fingerprint', () => {
+  it('tracks candidate eligibility logic used by collection probing', () => {
+    expect(COLLECTION_BUILD_FINGERPRINT_FILES)
+      .toContain('src/candidate/analyze.ts');
+  });
+
   it('is deterministic and changes with the collection data path', async () => {
     const root = await fixtureRoot();
     const first = computeCollectionBuildFingerprint(root);

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 export const COLLECTION_BUILD_FINGERPRINT_FILES = [
+  'src/candidate/analyze.ts',
   'src/collection/models.ts',
   'src/collection/semrush-response.ts',
   'src/collection/semrush-filter.ts',
