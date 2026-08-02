@@ -4,18 +4,29 @@ import type { LocalDatabase } from '../local/database';
 import type { GoogleAuth } from './chrome';
 import type { DiagnosticLog } from './diagnostics';
 import type { SettingsStore } from './settings';
-import type { AuditStore } from '../workflow/audits';
+import type { AuditRecord, AuditStore } from '../workflow/audits';
 import type { CandidateTabGateway } from './candidate-tab';
 import type { WorkflowService } from './workflow-service';
 import type { GoogleSheetsApi } from '../sheets/client';
 import { ensureSchema } from '../sheets/schema';
-import type { UiSnapshot } from '../ui/api';
+import type {
+  AuditItem,
+  UiOverviewSnapshot,
+  UiSnapshot,
+} from '../ui/api';
 import type {
   CollectionController,
   CreateCollectionRequest,
+  LibraryPageQuery,
 } from './collection-controller';
 import type { PublishingController } from './publishing-controller';
 import type { MirrorLocatorKind } from './mirror-locators';
+import {
+  pageRows,
+  validatePageQuery,
+  type PageQuery,
+  type PagedResult,
+} from '../ui/paging';
 
 interface UiControllerOptions {
   auth: GoogleAuth;
@@ -36,6 +47,7 @@ export class UiController {
   async dispatch(action: string, payload?: unknown): Promise<unknown> {
     switch (action) {
       case 'getSnapshot': return this.snapshot();
+      case 'getOverview': return this.overview();
       case 'pausePublishing': return this.pause();
       case 'startPublishing': return this.resume();
       case 'createCollection': return this.requireCollection()
@@ -59,6 +71,23 @@ export class UiController {
       case 'deleteCollection': return this.requireCollection().deleteCollection(
         this.idFrom(payload, 'taskId'),
       );
+      case 'getLibraryPage': {
+        const query = payload as LibraryPageQuery;
+        validatePageQuery(query);
+        return this.requireCollection().libraryPage(
+          await this.activeProjectId(),
+          query,
+        );
+      }
+      case 'getPublishingPage': {
+        const query = validatePageQuery(payload as PageQuery);
+        return this.requirePublishing().page(query);
+      }
+      case 'getAuditPage': {
+        const query = validatePageQuery(payload as PageQuery);
+        return this.auditPage(query);
+      }
+      case 'getAuditItem': return this.auditItem(this.idFrom(payload));
       case 'wakeCollection': return this.requireCollection().wakeCollection();
       case 'pickMirrorLocator': return this.requireCollection()
         .pickMirrorLocator(
@@ -215,6 +244,132 @@ export class UiController {
         hasAiApiKey: Boolean(app.aiApiKey),
         maxRows: app.maxRows,
         maxPages: app.maxPages,
+      },
+    };
+  }
+
+  async overview(): Promise<UiOverviewSnapshot> {
+    const [app, projects, audits] = await Promise.all([
+      this.options.settings.getAppSettings(),
+      this.options.settings.getProjects(),
+      this.options.audits.list(),
+    ]);
+    const activeProject = projects.find(({ id }) => id === app.activeProjectId)
+      ?? projects[0];
+    let connectionError = '';
+    let localData = {
+      queue: 0,
+      published: 0,
+      domains: 0,
+      collectionTasks: 0,
+      library: 0,
+    };
+    if (app.storageMode === 'local') {
+      try {
+        localData = await this.options.localDatabase.summary();
+      } catch (reason) {
+        connectionError = reason instanceof Error
+          ? reason.message
+          : '当前数据存储暂时无法读取';
+      }
+    }
+    let publishing: UiOverviewSnapshot['publishing'] = {
+      running: app.publishingRunning,
+      currentTask: null,
+      metrics: {
+        pending: 0,
+        skipped: 0,
+        published: 0,
+        pendingModeration: 0,
+        unknown: 0,
+        linkRemoved: 0,
+        failed: 0,
+      },
+      auditCount: audits.filter(
+        ({ projectId }) => projectId === activeProject?.id,
+      ).length,
+    };
+    try {
+      const details = this.options.publishing
+        ? await this.options.publishing.overview(app.publishingRunning)
+        : await this.legacyPublishingOverview(app.publishingRunning);
+      publishing = {
+        ...details,
+        auditCount: publishing.auditCount,
+      };
+    } catch (reason) {
+      connectionError ||= reason instanceof Error
+        ? reason.message
+        : '发布数据暂时无法读取';
+    }
+    let collection = {
+      running: app.collectionRunning,
+      tasks: [],
+      selectedTab: null,
+      locatorHealth: null,
+    } as UiOverviewSnapshot['collection'];
+    if (this.options.collection) {
+      try {
+        collection = await this.options.collection.snapshot(
+          activeProject?.id ?? '',
+          app.collectionRunning,
+        );
+      } catch (reason) {
+        connectionError ||= reason instanceof Error
+          ? reason.message
+          : '采集数据暂时无法读取';
+      }
+    }
+    return {
+      buildId: EXTENSION_BUILD_ID,
+      activeProjectId: activeProject?.id ?? '',
+      storageModeSupported: true,
+      connectionError,
+      localData,
+      collection,
+      publishing,
+      projects,
+      settings: {
+        storageMode: app.storageMode,
+        googleConnected: app.googleConnected,
+        spreadsheetId: app.spreadsheetId,
+        aiProvider: activeProject?.aiProvider ?? app.aiProvider,
+        aiModel: activeProject?.model ?? app.aiModel,
+        aiBaseUrl: activeProject?.apiBaseUrl ?? app.aiBaseUrl,
+        aiApiKey: '',
+        hasAiApiKey: Boolean(app.aiApiKey),
+        maxRows: app.maxRows,
+        maxPages: app.maxPages,
+      },
+    };
+  }
+
+  private async legacyPublishingOverview(
+    running: boolean,
+  ): Promise<Omit<UiOverviewSnapshot['publishing'], 'auditCount'>> {
+    const rows = await this.options.workflow.queueRows();
+    const current = rows.find(({ status }) => (
+      status === 'claimed' || status === 'processing' || status === 'submitting'
+    )) ?? null;
+    return {
+      running,
+      currentTask: current
+        ? { id: current.id, phase: '分析并生成评论', url: current.url }
+        : null,
+      metrics: {
+        pending: rows.filter(({ status }) => status === 'pending').length,
+        skipped: rows.filter(({ status }) => status === 'skipped').length,
+        published: rows.filter(({ status }) => status === 'published').length,
+        pendingModeration: rows.filter(({ status }) => (
+          status === 'pending_moderation'
+        )).length,
+        unknown: rows.filter(({ status }) => (
+          status === 'submission_unknown'
+        )).length,
+        linkRemoved: rows.filter(({ status }) => (
+          status === 'comment_published_link_removed'
+        )).length,
+        failed: rows.filter(({ status }) => status === 'failed').length,
       },
     };
   }
@@ -413,6 +568,46 @@ export class UiController {
       throw new Error('Publishing controller is unavailable');
     }
     return this.options.publishing;
+  }
+
+  private async activeProjectId(): Promise<string> {
+    const [app, projects] = await Promise.all([
+      this.options.settings.getAppSettings(),
+      this.options.settings.getProjects(),
+    ]);
+    return projects.find(({ id }) => id === app.activeProjectId)?.id
+      ?? projects[0]?.id
+      ?? '';
+  }
+
+  private async auditPage(
+    query: PageQuery,
+  ): Promise<PagedResult<AuditItem>> {
+    const activeProjectId = await this.activeProjectId();
+    const records = (await this.options.audits.list())
+      .filter(({ projectId }) => projectId === activeProjectId)
+      .map((record) => this.auditItemFrom(record));
+    return pageRows(records, query);
+  }
+
+  private async auditItem(id: string): Promise<AuditItem> {
+    const record = await this.options.audits.get(id);
+    if (!record) throw new Error(`Audit not found: ${id}`);
+    return this.auditItemFrom(record);
+  }
+
+  private auditItemFrom(record: AuditRecord): AuditItem {
+    return {
+      id: record.id,
+      url: record.url,
+      domain: record.domain,
+      language: record.language,
+      adapter: record.adapter,
+      title: record.title,
+      comment: record.comment,
+      checks: record.checks,
+      filledAt: record.filledAt ?? '',
+    };
   }
 
   private async projectForAudit(id: string): Promise<ProjectConfig> {

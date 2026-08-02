@@ -1,15 +1,25 @@
 import type { ProjectConfig } from '../core/models';
-import { LocalDatabase } from '../local/database';
+import {
+  LocalDatabase,
+  type LocalDataSummary,
+} from '../local/database';
 import { GoogleAuth } from '../platform/chrome';
 import type { StorageMode } from '../platform/settings';
 import type {
   CollectionSnapshot,
   CreateCollectionRequest,
+  LibraryPageQuery,
+  LibraryPageResult,
   LibrarySnapshot,
   MirrorTabSummary,
 } from '../platform/collection-controller';
 import type { MirrorLocatorKind } from '../platform/mirror-locators';
-import type { PublishingSnapshot } from '../platform/publishing-controller';
+import type {
+  PublishingOverview,
+  PublishingPageResult,
+  PublishingSnapshot,
+} from '../platform/publishing-controller';
+import type { PageQuery, PagedResult } from './paging';
 
 export interface AuditItem {
   id: string;
@@ -23,6 +33,31 @@ export interface AuditItem {
   filledAt: string;
 }
 
+export interface UiSettingsSnapshot {
+  storageMode: StorageMode;
+  googleConnected: boolean;
+  spreadsheetId: string;
+  aiProvider: ProjectConfig['aiProvider'];
+  aiModel: string;
+  aiBaseUrl: string;
+  aiApiKey: string;
+  hasAiApiKey: boolean;
+  maxRows: number;
+  maxPages: number;
+}
+
+export interface UiOverviewSnapshot {
+  buildId: string;
+  activeProjectId: string;
+  storageModeSupported: boolean;
+  connectionError?: string;
+  localData: LocalDataSummary;
+  collection: CollectionSnapshot;
+  publishing: PublishingOverview & { auditCount: number };
+  projects: ProjectConfig[];
+  settings: UiSettingsSnapshot;
+}
+
 export interface UiSnapshot {
   buildId: string;
   running: boolean;
@@ -31,34 +66,22 @@ export interface UiSnapshot {
   connectionError?: string;
   metrics: { pending: number; skipped: number; published: number };
   currentTask: { id: string; phase: string; url: string } | null;
-  localData: {
-    queue: number;
-    published: number;
-    domains: number;
-    collectionTasks: number;
-    library: number;
-  };
+  localData: LocalDataSummary;
   collection: CollectionSnapshot;
   library: LibrarySnapshot;
   publishing: PublishingSnapshot;
   audits: AuditItem[];
   projects: ProjectConfig[];
-  settings: {
-    storageMode: StorageMode;
-    googleConnected: boolean;
-    spreadsheetId: string;
-    aiProvider: ProjectConfig['aiProvider'];
-    aiModel: string;
-    aiBaseUrl: string;
-    aiApiKey: string;
-    hasAiApiKey: boolean;
-    maxRows: number;
-    maxPages: number;
-  };
+  settings: UiSettingsSnapshot;
 }
 
 export interface UiApi {
   getSnapshot(): Promise<UiSnapshot>;
+  getOverview(): Promise<UiOverviewSnapshot>;
+  getLibraryPage(query: LibraryPageQuery): Promise<LibraryPageResult>;
+  getPublishingPage(query: PageQuery): Promise<PublishingPageResult>;
+  getAuditPage(query: PageQuery): Promise<PagedResult<AuditItem>>;
+  getAuditItem(id: string): Promise<AuditItem>;
   createCollection(input: CreateCollectionRequest): Promise<string>;
   selectMirrorTab(tabId: number): Promise<MirrorTabSummary>;
   startCollection(taskId: string, tabId: number): Promise<void>;
@@ -163,6 +186,11 @@ export function createRuntimeUiApi(
   };
   return {
     getSnapshot: () => send('getSnapshot'),
+    getOverview: () => send('getOverview'),
+    getLibraryPage: (query) => send('getLibraryPage', query),
+    getPublishingPage: (query) => send('getPublishingPage', query),
+    getAuditPage: (query) => send('getAuditPage', query),
+    getAuditItem: (id) => send('getAuditItem', { id }),
     createCollection: (input) => send('createCollection', input),
     selectMirrorTab,
     selectCurrentMirrorTab: async () => {

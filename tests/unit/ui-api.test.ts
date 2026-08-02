@@ -6,6 +6,37 @@ afterEach(() => {
 });
 
 describe('runtime UI API', () => {
+  it('uses separate overview and bounded detail actions', async () => {
+    const sendMessage = vi.fn().mockResolvedValue({
+      ok: true,
+      data: { rows: [], total: 0, page: 0, pageSize: 100 },
+    });
+    vi.stubGlobal('chrome', {
+      runtime: { sendMessage },
+    });
+    const api = createRuntimeUiApi();
+    const page = { page: 0, pageSize: 100 };
+    const library = {
+      ...page,
+      taskId: '',
+      state: 'eligible',
+      targetDomain: '',
+      filterReason: '',
+    };
+
+    await api.getOverview();
+    await api.getLibraryPage(library);
+    await api.getPublishingPage(page);
+    await api.getAuditPage(page);
+
+    expect(sendMessage.mock.calls.map(([message]) => message.action)).toEqual([
+      'getOverview',
+      'getLibraryPage',
+      'getPublishingPage',
+      'getAuditPage',
+    ]);
+  });
+
   it('sends the full task ID for collection deletion', async () => {
     const sendMessage = vi.fn().mockResolvedValue({ ok: true });
     vi.stubGlobal('chrome', {

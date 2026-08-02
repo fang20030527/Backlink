@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { CollectionTask } from '../../src/collection/models';
+import type {
+  BacklinkLibraryRecord,
+  CollectionTask,
+} from '../../src/collection/models';
+import type { BacklinkQueueRow } from '../../src/core/models';
 import { CollectionController } from '../../src/platform/collection-controller';
 import { PublishingController } from '../../src/platform/publishing-controller';
 import {
@@ -40,6 +44,35 @@ const baseTask: CollectionTask = {
   updatedAt: '2026-08-01T00:00:00.000Z',
 };
 
+function libraryRecord(index: number): BacklinkLibraryRecord {
+  return {
+    id: `row-${index}`,
+    collectionTaskId: index < 120 ? 'task-a' : 'task-b',
+    projectId: 'project-1',
+    targetDomain: 'target.example',
+    sourceUrl: `https://source.example/${index}`,
+    sourceDomain: 'source.example',
+    linkType: 'text',
+    activityStatus: 'active',
+    newLostStatus: 'new',
+    authorityScore: 20,
+    followType: 'follow',
+    rawMetrics: {},
+    sourceIndex: index,
+    urlScore: 10,
+    state: index % 2 === 0 ? 'eligible' : 'ineligible',
+    filterReason: index % 2 === 0 ? '' : 'not_blog',
+    dedupeWinnerId: '',
+    pageTitle: `Source ${index}`,
+    commentAdapter: '',
+    latestCommentAt: '',
+    linkPlacement: '',
+    probedAt: '',
+    createdAt: '2026-08-01T00:00:00.000Z',
+    updatedAt: '2026-08-01T00:00:00.000Z',
+  };
+}
+
 describe('CollectionController', () => {
   it('returns newest tasks first with deterministic ID tie-breaking', async () => {
     const tasks = [
@@ -66,6 +99,33 @@ describe('CollectionController', () => {
     await controller.deleteCollection('task-b');
     expect(collection.delete).toHaveBeenCalledWith('task-b');
     expect(tasks.map(({ id }) => id)).toEqual(['task-a', 'task-c', 'task-b']);
+  });
+
+  it('returns a bounded filtered library page with total metadata', async () => {
+    const records = Array.from({ length: 130 }, (_, index) => (
+      libraryRecord(index)
+    ));
+    const controller = new CollectionController({
+      collection: {
+        libraryRecords: vi.fn().mockResolvedValue(records),
+      } as never,
+      mirror: {} as never,
+    });
+
+    const result = await controller.libraryPage('project-1', {
+      page: 0,
+      pageSize: 100,
+      taskId: 'task-a',
+      state: 'eligible',
+      targetDomain: '',
+      filterReason: '',
+    });
+
+    expect(result.total).toBe(60);
+    expect(result.rows).toHaveLength(60);
+    expect(result.rows.every(({ state }) => state === 'eligible')).toBe(true);
+    expect(result.targetDomains).toEqual(['target.example']);
+    expect(result.filterReasons).toEqual(['not_blog']);
   });
 });
 
@@ -123,5 +183,28 @@ describe('separate workflow controllers', () => {
       '请先保存 AI API Key',
     );
     expect((await settings.getAppSettings()).publishingRunning).toBe(false);
+  });
+
+  it('returns only the requested publishing page', async () => {
+    const rows = Array.from({ length: 130 }, (_, index) => ({
+      id: `queue-${index}`,
+    })) as BacklinkQueueRow[];
+    const publishing = new PublishingController({
+      settings: new SettingsStore(new MemoryArea()),
+      workflow: {
+        queueRows: vi.fn().mockResolvedValue(rows),
+      } as never,
+      localDatabase: {} as never,
+    });
+
+    await expect(publishing.page({
+      page: 1,
+      pageSize: 100,
+    })).resolves.toMatchObject({
+      rows: rows.slice(100),
+      total: 130,
+      page: 1,
+      pageSize: 100,
+    });
   });
 });

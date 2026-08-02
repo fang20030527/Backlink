@@ -129,6 +129,167 @@ describe('UI settings boundary', () => {
     expect(deleteCollection).toHaveBeenCalledWith('full-task-id-123456');
   });
 
+  it('validates and routes bounded library page reads', async () => {
+    const settings = new SettingsStore(new MemoryStorageArea());
+    await settings.saveProject(project);
+    await settings.saveAppSettings({ activeProjectId: project.id });
+    const libraryPage = vi.fn().mockResolvedValue({
+      rows: [],
+      total: 0,
+      page: 0,
+      pageSize: 100,
+      targetDomains: [],
+      filterReasons: [],
+    });
+    const controller = new UiController({
+      auth: {} as never,
+      api: {} as never,
+      settings,
+      audits: {} as never,
+      candidate: {} as never,
+      workflow: {} as never,
+      diagnostics: {} as never,
+      localDatabase: emptyLocalDatabase(),
+      collection: { libraryPage } as never,
+    });
+    const query = {
+      page: 0,
+      pageSize: 100,
+      taskId: 'task-1',
+      state: 'eligible',
+      targetDomain: '',
+      filterReason: '',
+    };
+
+    await expect(controller.dispatch('getLibraryPage', query))
+      .resolves.toMatchObject({ total: 0 });
+    expect(libraryPage).toHaveBeenCalledWith(project.id, query);
+    await expect(controller.dispatch('getLibraryPage', {
+      ...query,
+      pageSize: 101,
+    })).rejects.toThrow('每页数量必须在 1 到 100 之间');
+  });
+
+  it('returns bounded publishing and audit details on demand', async () => {
+    const settings = new SettingsStore(new MemoryStorageArea());
+    await settings.saveProject(project);
+    await settings.saveAppSettings({ activeProjectId: project.id });
+    const publishingPage = {
+      rows: [pendingRow],
+      total: 1,
+      page: 0,
+      pageSize: 100,
+    };
+    const page = vi.fn().mockResolvedValue(publishingPage);
+    const audit = {
+      id: 'audit-1',
+      projectId: project.id,
+      url: 'https://blog.example/post/',
+      domain: 'blog.example',
+      language: 'en',
+      adapter: 'wordpress',
+      title: 'Post',
+      comment: 'Useful comment',
+      checks: ['relevant'],
+      filledAt: '',
+      createdAt: '2026-08-01T00:00:00.000Z',
+    };
+    const audits = {
+      list: vi.fn().mockResolvedValue([
+        audit,
+        { ...audit, id: 'other-audit', projectId: 'other-project' },
+      ]),
+      get: vi.fn().mockResolvedValue(audit),
+    };
+    const controller = new UiController({
+      auth: {} as never,
+      api: {} as never,
+      settings,
+      audits: audits as never,
+      candidate: {} as never,
+      workflow: {} as never,
+      diagnostics: {} as never,
+      localDatabase: emptyLocalDatabase(),
+      publishing: { page } as never,
+    });
+    const query = { page: 0, pageSize: 100 };
+
+    await expect(controller.dispatch('getPublishingPage', query))
+      .resolves.toEqual(publishingPage);
+    expect(page).toHaveBeenCalledWith(query);
+    await expect(controller.dispatch('getAuditPage', query))
+      .resolves.toMatchObject({
+        total: 1,
+        rows: [{ id: 'audit-1', comment: 'Useful comment' }],
+      });
+    await expect(controller.dispatch('getAuditItem', { id: audit.id }))
+      .resolves.toMatchObject({
+        id: audit.id,
+        url: audit.url,
+      });
+  });
+
+  it('returns overview state without library, queue, or audit detail rows', async () => {
+    const settings = new SettingsStore(new MemoryStorageArea());
+    await settings.saveProject(project);
+    await settings.saveAppSettings({
+      storageMode: 'local',
+      activeProjectId: project.id,
+    });
+    const librarySnapshot = vi.fn();
+    const controller = new UiController({
+      auth: {} as never,
+      api: {} as never,
+      settings,
+      audits: {
+        list: vi.fn().mockResolvedValue([{
+          id: 'audit-1',
+          projectId: project.id,
+        }]),
+      } as never,
+      candidate: {} as never,
+      workflow: {} as never,
+      diagnostics: {} as never,
+      localDatabase: emptyLocalDatabase(),
+      collection: {
+        snapshot: vi.fn().mockResolvedValue({
+          running: false,
+          tasks: [],
+          selectedTab: null,
+          locatorHealth: null,
+        }),
+        librarySnapshot,
+      } as never,
+      publishing: {
+        overview: vi.fn().mockResolvedValue({
+          running: false,
+          currentTask: null,
+          metrics: {
+            pending: 1,
+            skipped: 0,
+            published: 0,
+            pendingModeration: 0,
+            unknown: 0,
+            linkRemoved: 0,
+            failed: 0,
+          },
+        }),
+      } as never,
+    });
+
+    const result = await controller.dispatch('getOverview') as Record<
+      string,
+      unknown
+    >;
+
+    expect(result).not.toHaveProperty('library');
+    expect(result).not.toHaveProperty('audits');
+    expect(result).not.toHaveProperty('publishing.rows');
+    expect(result).toHaveProperty('publishing.auditCount', 1);
+    expect(result).toHaveProperty('publishing.metrics.pending', 1);
+    expect(librarySnapshot).not.toHaveBeenCalled();
+  });
+
   it('reads local metrics without Google configuration', async () => {
     const settings = new SettingsStore(new MemoryStorageArea());
     await settings.saveProject(project);

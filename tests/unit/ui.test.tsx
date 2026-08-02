@@ -152,6 +152,30 @@ const snapshot: UiSnapshot = {
 function fakeApi(): UiApi {
   return {
     getSnapshot: vi.fn().mockResolvedValue(snapshot),
+    getOverview: vi.fn().mockResolvedValue(snapshot),
+    getLibraryPage: vi.fn().mockResolvedValue({
+      rows: snapshot.library.records,
+      total: snapshot.library.records.length,
+      page: 0,
+      pageSize: 100,
+      targetDomains: [],
+      filterReasons: [],
+    }),
+    getPublishingPage: vi.fn().mockResolvedValue({
+      rows: snapshot.publishing.rows,
+      total: snapshot.publishing.rows.length,
+      page: 0,
+      pageSize: 100,
+    }),
+    getAuditPage: vi.fn().mockResolvedValue({
+      rows: snapshot.audits,
+      total: snapshot.audits.length,
+      page: 0,
+      pageSize: 100,
+    }),
+    getAuditItem: vi.fn().mockImplementation(async (id: string) => (
+      snapshot.audits.find((item) => item.id === id) ?? snapshot.audits[0]
+    )),
     createCollection: vi.fn().mockResolvedValue('task-1'),
     selectMirrorTab: vi.fn().mockResolvedValue({
       tabId: 42,

@@ -2,21 +2,36 @@ import type { BacklinkQueueRow } from '../core/models';
 import type { LocalDatabase } from '../local/database';
 import type { SettingsStore } from './settings';
 import type { WorkflowService } from './workflow-service';
+import {
+  pageRows,
+  type PageQuery,
+  type PagedResult,
+} from '../ui/paging';
 
 export interface PublishingSnapshot {
-  running: boolean;
   rows: BacklinkQueueRow[];
+  running: boolean;
   currentTask: { id: string; phase: string; url: string } | null;
-  metrics: {
-    pending: number;
-    skipped: number;
-    published: number;
-    pendingModeration: number;
-    unknown: number;
-    linkRemoved: number;
-    failed: number;
-  };
+  metrics: PublishingMetrics;
 }
+
+export interface PublishingMetrics {
+  pending: number;
+  skipped: number;
+  published: number;
+  pendingModeration: number;
+  unknown: number;
+  linkRemoved: number;
+  failed: number;
+}
+
+export interface PublishingOverview {
+  running: boolean;
+  currentTask: { id: string; phase: string; url: string } | null;
+  metrics: PublishingMetrics;
+}
+
+export type PublishingPageResult = PagedResult<BacklinkQueueRow>;
 
 function phaseFor(row: BacklinkQueueRow): string {
   return row.status === 'submitting'
@@ -60,11 +75,33 @@ export class PublishingController {
     return this.options.workflow.addLibraryRecordsToQueue(ids, projectId);
   }
 
+  async page(query: PageQuery): Promise<PublishingPageResult> {
+    return pageRows(await this.options.workflow.queueRows(), query);
+  }
+
   async snapshot(
     running: boolean,
     prefetchedRows?: BacklinkQueueRow[],
   ): Promise<PublishingSnapshot> {
     const rows = prefetchedRows ?? await this.options.workflow.queueRows();
+    return {
+      ...this.overviewFrom(running, rows),
+      rows,
+    };
+  }
+
+  async overview(
+    running: boolean,
+    prefetchedRows?: BacklinkQueueRow[],
+  ): Promise<PublishingOverview> {
+    const rows = prefetchedRows ?? await this.options.workflow.queueRows();
+    return this.overviewFrom(running, rows);
+  }
+
+  private overviewFrom(
+    running: boolean,
+    rows: BacklinkQueueRow[],
+  ): PublishingOverview {
     const current = rows.find(({ status }) => (
       status === 'claimed'
       || status === 'processing'
@@ -72,7 +109,6 @@ export class PublishingController {
     )) ?? null;
     return {
       running,
-      rows,
       currentTask: current
         ? { id: current.id, phase: phaseFor(current), url: current.url }
         : null,

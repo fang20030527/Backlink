@@ -3,6 +3,11 @@ import { normalizeTargetDomains } from '../collection/target-domains';
 import type { CollectionService } from '../collection/service';
 import type { MirrorTabDriver } from '../collection/contracts';
 import type { MirrorLocatorKind } from './mirror-locators';
+import {
+  pageRows,
+  type PageQuery,
+  type PagedResult,
+} from '../ui/paging';
 
 export interface CreateCollectionRequest {
   projectId: string;
@@ -32,6 +37,19 @@ export interface CollectionSnapshot {
 export interface LibrarySnapshot {
   records: BacklinkLibraryRecord[];
   defaultState: 'eligible';
+}
+
+export interface LibraryPageQuery extends PageQuery {
+  taskId: string;
+  state: string;
+  targetDomain: string;
+  filterReason: string;
+}
+
+export interface LibraryPageResult
+extends PagedResult<BacklinkLibraryRecord> {
+  targetDomains: string[];
+  filterReasons: string[];
 }
 
 export class CollectionController {
@@ -115,6 +133,30 @@ export class CollectionController {
         ? await this.options.collection.libraryRecords(projectId)
         : [],
       defaultState: 'eligible',
+    };
+  }
+
+  async libraryPage(
+    projectId: string,
+    query: LibraryPageQuery,
+  ): Promise<LibraryPageResult> {
+    const all = projectId
+      ? await this.options.collection.libraryRecords(projectId)
+      : [];
+    const filtered = all.filter((record) => (
+      (!query.taskId || record.collectionTaskId === query.taskId)
+      && (!query.state || record.state === query.state)
+      && (!query.targetDomain || record.targetDomain === query.targetDomain)
+      && (!query.filterReason || record.filterReason === query.filterReason)
+    ));
+    return {
+      ...pageRows(filtered, query),
+      targetDomains: [...new Set(all.map(
+        ({ targetDomain }) => targetDomain,
+      ))].sort((left, right) => left.localeCompare(right)),
+      filterReasons: [...new Set(all.map(
+        ({ filterReason }) => filterReason,
+      ).filter(Boolean))].sort((left, right) => left.localeCompare(right)),
     };
   }
 
