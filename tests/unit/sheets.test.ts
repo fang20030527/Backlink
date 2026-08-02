@@ -32,6 +32,7 @@ import type { WorkflowStores } from '../../src/storage/contracts';
 class MemorySheetsApi implements SheetsApi {
   readonly createdTitles: string[] = [];
   readonly writes: Array<{ range: string; values: string[][] }> = [];
+  readonly clears: string[] = [];
   readonly metadata = new Map<string, string>();
   readonly tables = new Map<string, string[][]>();
 
@@ -76,6 +77,16 @@ class MemorySheetsApi implements SheetsApi {
     const title = range.split('!')[0]!;
     const rows = this.tables.get(title) ?? [];
     rows.push(...structuredClone(values));
+    this.tables.set(title, rows);
+  }
+
+  async clearValues(_spreadsheetId: string, range: string): Promise<void> {
+    this.clears.push(range);
+    const [title, cells] = range.split('!');
+    const rowMatch = cells?.match(/^A(\d+):[A-Z]+(\d+)$/);
+    if (!title || !rowMatch || rowMatch[1] !== rowMatch[2]) return;
+    const rows = this.tables.get(title) ?? [];
+    rows[Number(rowMatch[1]) - 2] = [];
     this.tables.set(title, rows);
   }
 
@@ -213,6 +224,19 @@ describe('collection sheet codecs and repositories', () => {
     });
     expect(await tasks.list('other-project')).toEqual([]);
   });
+
+  it('clears only the matching collection task row', async () => {
+    const api = new MemorySheetsApi(['collection_tasks']);
+    const tasks = new CollectionTaskRepository(api, 'sheet-1');
+    const otherTask = { ...collectionTask, id: 'collection-2' };
+    await tasks.save(collectionTask);
+    await tasks.save(otherTask);
+
+    await tasks.remove(collectionTask.id);
+
+    await expect(tasks.list()).resolves.toEqual([otherTask]);
+    expect(api.clears).toEqual(['collection_tasks!A2:R2']);
+  });
 });
 
 describe('Google Sheets HTTP adapter', () => {
@@ -229,6 +253,27 @@ describe('Google Sheets HTTP adapter', () => {
     ).resolves.toEqual([['queue-1', 'project-1']]);
     expect(client.request).toHaveBeenCalledWith(
       '/v4/spreadsheets/sheet-1/values/backlink_queue!A2%3AR',
+    );
+  });
+
+  it('clears a value range through the Sheets v4 endpoint', async () => {
+    const client = {
+      request: vi.fn().mockResolvedValue(new Response(
+        JSON.stringify({ clearedRange: 'collection_tasks!A2:R2' }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )),
+    };
+    const api = new GoogleSheetsApi(client);
+
+    await api.clearValues('sheet-1', 'collection_tasks!A2:R2');
+
+    expect(client.request).toHaveBeenCalledWith(
+      '/v4/spreadsheets/sheet-1/values/collection_tasks!A2%3AR2:clear',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      },
     );
   });
 

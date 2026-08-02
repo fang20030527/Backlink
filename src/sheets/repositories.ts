@@ -202,6 +202,16 @@ export class CollectionTaskRepository implements CollectionTaskStore {
       : rows;
   }
 
+  async remove(id: string): Promise<void> {
+    const indexed = (await this.readIndexed())
+      .find(({ value }) => value.id === id);
+    if (!indexed) throw new Error(`Collection task not found: ${id}`);
+    await this.api.clearValues(
+      this.spreadsheetId,
+      `collection_tasks!A${indexed.rowNumber}:R${indexed.rowNumber}`,
+    );
+  }
+
   private async readIndexed(): Promise<Array<{
     rowNumber: number;
     value: CollectionTask;

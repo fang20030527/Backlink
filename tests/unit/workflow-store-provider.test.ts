@@ -18,6 +18,7 @@ function googleApi(): SheetsApi {
     readValues: vi.fn(),
     writeValues: vi.fn(),
     appendValues: vi.fn(),
+    clearValues: vi.fn(),
     setDeveloperMetadata: vi.fn(),
   };
 }

@@ -196,6 +196,23 @@ describe('local IndexedDB storage', () => {
       .resolves.toEqual([libraryRow]);
   });
 
+  it('removes one collection task without deleting linked library records', async () => {
+    const { stores } = localStores();
+    const otherTask = {
+      ...collectionTask,
+      id: 'collection-2',
+      createdAt: '2026-07-30T00:02:00.000Z',
+    };
+    await stores.collectionTasks.save(collectionTask);
+    await stores.collectionTasks.save(otherTask);
+    await stores.library.upsert([libraryRow]);
+
+    await stores.collectionTasks.remove(collectionTask.id);
+
+    await expect(stores.collectionTasks.list()).resolves.toEqual([otherTask]);
+    await expect(stores.library.get(libraryRow.id)).resolves.toEqual(libraryRow);
+  });
+
   it('claims a queue row once while its lease is active', async () => {
     const { stores } = localStores();
     await stores.queue.upsert([pending]);

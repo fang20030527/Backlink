@@ -24,6 +24,7 @@ export interface CollectionTaskStore {
   save(task: CollectionTask): Promise<void>;
   get(id: string): Promise<CollectionTask | null>;
   list(projectId?: string): Promise<CollectionTask[]>;
+  remove(id: string): Promise<void>;
 }
 
 export interface BacklinkLibraryStore {

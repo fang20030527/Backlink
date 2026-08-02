@@ -111,6 +111,7 @@ export interface SheetsApi {
     range: string,
     values: string[][],
   ): Promise<void>;
+  clearValues(spreadsheetId: string, range: string): Promise<void>;
   setDeveloperMetadata(
     spreadsheetId: string,
     key: string,

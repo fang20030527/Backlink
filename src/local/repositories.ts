@@ -244,6 +244,17 @@ implements CollectionTaskStore {
       },
     );
   }
+
+  async remove(id: string): Promise<void> {
+    await transact(
+      this.database,
+      LOCAL_STORE_NAMES.collectionTasks,
+      'readwrite',
+      async (store) => {
+        store.delete(id);
+      },
+    );
+  }
 }
 
 export class LocalBacklinkLibraryRepository

@@ -147,6 +147,20 @@ export class GoogleSheetsApi {
     );
   }
 
+  async clearValues(
+    spreadsheetId: string,
+    range: string,
+  ): Promise<void> {
+    await this.json(
+      `/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(range)}:clear`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      },
+    );
+  }
+
   async setDeveloperMetadata(
     spreadsheetId: string,
     key: string,
