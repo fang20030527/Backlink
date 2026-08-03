@@ -4,9 +4,11 @@ import type { ProjectProfileInput } from '../../projects/profile';
 export function ProjectForm({
   project,
   onSave,
+  saving = false,
 }: {
   project: ProjectProfileInput;
   onSave(project: ProjectProfileInput): Promise<void>;
+  saving?: boolean;
 }) {
   const [draft, setDraft] = useState(project);
   useEffect(() => setDraft(project), [project]);
@@ -20,6 +22,7 @@ export function ProjectForm({
   return (
     <form className="stack-form" onSubmit={(event) => {
       event.preventDefault();
+      if (saving) return;
       void onSave({
         id: draft.id,
         title: draft.title.trim(),
@@ -61,7 +64,13 @@ export function ProjectForm({
           onChange={(event) => update('email', event.target.value)}
         />
       </label>
-      <button className="button button--primary" type="submit">保存项目</button>
+      <button
+        className="button button--primary"
+        type="submit"
+        disabled={saving}
+      >
+        {saving ? '保存中…' : '保存项目'}
+      </button>
     </form>
   );
 }

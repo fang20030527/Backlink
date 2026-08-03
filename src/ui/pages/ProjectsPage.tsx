@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { ProjectProfileInput } from '../../projects/profile';
 import type { UiApi, UiOverviewSnapshot } from '../api';
 import { ProjectForm } from '../components/ProjectForm';
+import { useAsyncAction } from '../hooks/useAsyncAction';
 
 function newProject(): ProjectProfileInput {
   return {
@@ -25,6 +26,9 @@ export function ProjectsPage({
 }) {
   const [creating, setCreating] = useState(snapshot.projects.length === 0);
   const [draft, setDraft] = useState<ProjectProfileInput>(() => newProject());
+  const saveAction = useAsyncAction(
+    creating ? '项目已创建并设为当前项目。' : '项目已保存。',
+  );
   const selected = snapshot.projects.find(({ id }) => (
     id === snapshot.activeProjectId
   )) ?? snapshot.projects[0];
@@ -42,7 +46,9 @@ export function ProjectsPage({
           <button
             className="text-button project-new"
             type="button"
+            disabled={saveAction.status === 'pending'}
             onClick={() => {
+              saveAction.reset();
               if (creating) {
                 setCreating(false);
                 return;
@@ -59,6 +65,7 @@ export function ProjectsPage({
         <label className="project-picker">当前项目
           <select
             value={selected?.id}
+            disabled={saveAction.status === 'pending'}
             onChange={(event) => void api.selectProject(event.target.value)
               .then(onChanged)}
           >
@@ -77,13 +84,25 @@ export function ProjectsPage({
       )}
       <ProjectForm
         project={project}
+        saving={saveAction.status === 'pending'}
         onSave={async (value) => {
-          await api.saveProject(value);
+          const saved = await saveAction.run(() => api.saveProject(value));
+          if (!saved) return;
           setCreating(false);
           setDraft(newProject());
           await onChanged();
         }}
       />
+      {saveAction.message && (
+        <p
+          className={`action-feedback action-feedback--${saveAction.status}`}
+          role={saveAction.status === 'error' ? 'alert' : 'status'}
+        >
+          {saveAction.status === 'error'
+            ? `保存失败：${saveAction.message}`
+            : saveAction.message}
+        </p>
+      )}
     </section>
   );
 }

@@ -288,6 +288,64 @@ describe('Side Panel V2 workflow', () => {
       anchorText: project.anchorText,
       email: project.email,
     }));
+    expect(await screen.findByRole('status')).toHaveTextContent('项目已保存。');
+  });
+
+  it('shows creation success and prevents duplicate project saves', async () => {
+    const api = fakeApi();
+    let resolveSave: (() => void) | undefined;
+    api.saveProject = vi.fn(() => new Promise<void>((resolve) => {
+      resolveSave = resolve;
+    }));
+    await renderApp(api);
+    fireEvent.click(screen.getByRole('button', { name: '项目' }));
+    fireEvent.click(screen.getByRole('button', { name: '新增项目' }));
+
+    fireEvent.change(screen.getByLabelText('标题'), {
+      target: { value: 'New project' },
+    });
+    fireEvent.change(screen.getByLabelText('URL'), {
+      target: { value: 'https://new-project.example/' },
+    });
+    fireEvent.change(screen.getByLabelText('描述'), {
+      target: { value: 'A new project profile.' },
+    });
+    fireEvent.change(screen.getByLabelText('锚文本'), {
+      target: { value: 'new project guide' },
+    });
+    fireEvent.change(screen.getByLabelText('邮箱'), {
+      target: { value: 'editor@new-project.example' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '保存项目' }));
+
+    const savingButton = await screen.findByRole('button', { name: '保存中…' });
+    expect(savingButton).toBeDisabled();
+    fireEvent.click(savingButton);
+    expect(api.saveProject).toHaveBeenCalledTimes(1);
+
+    const finishSave = resolveSave;
+    if (!finishSave) throw new Error('Save promise was not started');
+    await act(async () => {
+      finishSave();
+      await Promise.resolve();
+    });
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      '项目已创建并设为当前项目。',
+    );
+    expect(api.saveProject).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports an explicit error when saving a project fails', async () => {
+    const api = fakeApi();
+    api.saveProject = vi.fn().mockRejectedValue(new Error('本地存储暂时不可用'));
+    await renderApp(api);
+    fireEvent.click(screen.getByRole('button', { name: '项目' }));
+    fireEvent.click(screen.getByRole('button', { name: '保存项目' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '保存失败：本地存储暂时不可用',
+    );
   });
 
   it('keeps legacy collection limits as collection defaults', async () => {
