@@ -5,10 +5,12 @@ export function ProjectForm({
   project,
   onSave,
   saving = false,
+  disabled = false,
 }: {
   project: ProjectProfileInput;
   onSave(project: ProjectProfileInput): Promise<void>;
   saving?: boolean;
+  disabled?: boolean;
 }) {
   const [draft, setDraft] = useState(project);
   useEffect(() => setDraft(project), [project]);
@@ -22,7 +24,7 @@ export function ProjectForm({
   return (
     <form className="stack-form" onSubmit={(event) => {
       event.preventDefault();
-      if (saving) return;
+      if (saving || disabled) return;
       void onSave({
         id: draft.id,
         title: draft.title.trim(),
@@ -35,6 +37,7 @@ export function ProjectForm({
       <label>标题
         <input
           value={draft.title}
+          disabled={disabled}
           onChange={(event) => update('title', event.target.value)}
         />
       </label>
@@ -42,18 +45,21 @@ export function ProjectForm({
         <input
           type="url"
           value={draft.url}
+          disabled={disabled}
           onChange={(event) => update('url', event.target.value)}
         />
       </label>
       <label>描述
         <textarea
           value={draft.description}
+          disabled={disabled}
           onChange={(event) => update('description', event.target.value)}
         />
       </label>
       <label>锚文本
         <input
           value={draft.anchorText}
+          disabled={disabled}
           onChange={(event) => update('anchorText', event.target.value)}
         />
       </label>
@@ -61,13 +67,14 @@ export function ProjectForm({
         <input
           type="email"
           value={draft.email}
+          disabled={disabled}
           onChange={(event) => update('email', event.target.value)}
         />
       </label>
       <button
         className="button button--primary"
         type="submit"
-        disabled={saving}
+        disabled={saving || disabled}
       >
         {saving ? '保存中…' : '保存项目'}
       </button>

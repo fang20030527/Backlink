@@ -132,6 +132,7 @@ export interface UiApi {
   regenerateAudit(id: string): Promise<void>;
   skipAudit(id: string): Promise<void>;
   saveProject(project: ProjectProfileInput): Promise<void>;
+  deleteProject(id: string): Promise<void>;
   selectProject(id: string): Promise<void>;
   saveSettings(settings: UiSettingsSnapshot): Promise<void>;
   reloadExtension(): void;
@@ -340,6 +341,7 @@ export function createRuntimeUiApi(
     },
     skipAudit: (id) => send('skipAudit', { id }),
     saveProject: (project) => send('saveProject', project),
+    deleteProject: (id) => send('deleteProject', { id }),
     selectProject: (id) => send('selectProject', { id }),
     saveSettings: async (settings) => {
       await requireOrigins([originPattern(settings.aiBaseUrl)]);

@@ -74,4 +74,16 @@ export class ProjectProfileRepository {
     await this.area.set({ [PROJECTS_KEY]: next });
     return normalizeProjectRecord(upgraded).profile;
   }
+
+  async delete(id: string): Promise<ProjectRecord[]> {
+    const raw = await this.getRawRecords();
+    const next = raw.filter((item) => (
+      normalizeProjectRecord(item).profile.id !== id
+    ));
+    if (next.length === raw.length) {
+      throw new Error(`Project not found: ${id}`);
+    }
+    await this.area.set({ [PROJECTS_KEY]: next });
+    return next.map(normalizeProjectRecord);
+  }
 }

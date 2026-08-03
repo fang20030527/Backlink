@@ -219,6 +219,7 @@ function fakeApi(): UiApi {
     regenerateAudit: vi.fn().mockResolvedValue(undefined),
     skipAudit: vi.fn().mockResolvedValue(undefined),
     saveProject: vi.fn().mockResolvedValue(undefined),
+    deleteProject: vi.fn().mockResolvedValue(undefined),
     selectProject: vi.fn().mockResolvedValue(undefined),
     saveSettings: vi.fn().mockResolvedValue(undefined),
     reloadExtension: vi.fn(),
@@ -346,6 +347,52 @@ describe('Side Panel V2 workflow', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       '保存失败：本地存储暂时不可用',
     );
+  });
+
+  it('opens a project management view with edit and delete actions', async () => {
+    const api = await renderApp();
+    fireEvent.click(screen.getByRole('button', { name: '项目' }));
+    fireEvent.click(screen.getByRole('button', { name: '管理项目' }));
+
+    expect(await screen.findByRole('heading', { name: '项目管理' }))
+      .toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '编辑 Arcade Atlas' }))
+      .toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '删除 Arcade Atlas' }))
+      .toBeInTheDocument();
+
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    fireEvent.click(screen.getByRole('button', { name: '删除 Arcade Atlas' }));
+    await waitFor(() => expect(api.deleteProject).toHaveBeenCalledWith(project.id));
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Arcade Atlas'));
+    expect(screen.getByRole('status')).toHaveTextContent('项目已删除。');
+
+    fireEvent.click(screen.getByRole('button', { name: '编辑 Arcade Atlas' }));
+    await waitFor(() => expect(api.selectProject).toHaveBeenCalledWith(project.id));
+    expect(screen.queryByRole('heading', { name: '项目管理' })).not.toBeInTheDocument();
+  });
+
+  it('returns to first-project creation after deleting the final project', async () => {
+    let currentOverview = overview;
+    const api = fakeApi();
+    api.getOverview = vi.fn().mockImplementation(() => currentOverview);
+    api.deleteProject = vi.fn().mockImplementation(async () => {
+      currentOverview = {
+        ...overview,
+        activeProjectId: '',
+        projects: [],
+      };
+    });
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    await renderApp(api);
+    fireEvent.click(screen.getByRole('button', { name: '项目' }));
+    fireEvent.click(screen.getByRole('button', { name: '管理项目' }));
+    fireEvent.click(screen.getByRole('button', { name: '删除 Arcade Atlas' }));
+
+    expect(await screen.findByRole('heading', { name: '创建首个项目' }))
+      .toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: '项目管理' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '保存项目' })).toBeInTheDocument();
   });
 
   it('keeps legacy collection limits as collection defaults', async () => {

@@ -158,4 +158,32 @@ describe('ProjectProfileRepository', () => {
     expect(values[1]).toBe(duplicate);
   });
 
+  it('deletes every duplicate of a selected project without changing neighbors', async () => {
+    const area = new MemoryStorageArea();
+    const malformed = 'do-not-normalize-this-value';
+    const duplicate = { id: input.id, name: 'Duplicate legacy copy' };
+    const remaining = { ...input, id: 'project-2', title: 'Second project' };
+    area.values.projects = [
+      malformed,
+      { ...input, schemaVersion: 2, profileRevision: 1 },
+      duplicate,
+      remaining,
+    ];
+
+    await expect(new ProjectProfileRepository(area).delete(input.id))
+      .resolves.toEqual([
+        expect.objectContaining({ valid: false }),
+        expect.objectContaining({ profile: expect.objectContaining({ id: 'project-2' }) }),
+      ]);
+    expect(area.values.projects).toEqual([malformed, remaining]);
+  });
+
+  it('rejects deletion of an unknown project ID', async () => {
+    const repository = new ProjectProfileRepository(new MemoryStorageArea());
+
+    await expect(repository.delete('missing-project')).rejects.toThrow(
+      'Project not found: missing-project',
+    );
+  });
+
 });

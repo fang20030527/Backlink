@@ -142,6 +142,7 @@ export class UiController {
       case 'regenerateAudit': return this.regenerateAudit(this.idFrom(payload));
       case 'skipAudit': return this.skipAudit(this.idFrom(payload));
       case 'saveProject': return this.saveProject(payload as ProjectProfileInput);
+      case 'deleteProject': return this.deleteProject(this.idFrom(payload));
       case 'selectProject': return this.selectProject(this.idFrom(payload));
       case 'saveSettings': return this.saveSettings(payload as UiSettingsSnapshot);
       case 'connectGoogle': return this.connectGoogle();
@@ -325,6 +326,17 @@ export class UiController {
   private async saveProject(project: ProjectProfileInput): Promise<void> {
     const saved = await this.options.settings.saveProject(project);
     await this.options.settings.saveAppSettings({ activeProjectId: saved.id });
+  }
+
+  private async deleteProject(id: string): Promise<void> {
+    const app = await this.options.settings.getAppSettings();
+    const remaining = await this.options.settings.deleteProject(id);
+    const activeProjectId = remaining.some(({ profile }) => (
+      profile.id === app.activeProjectId
+    ))
+      ? app.activeProjectId
+      : remaining[0]?.profile.id ?? '';
+    await this.options.settings.saveAppSettings({ activeProjectId });
   }
 
   private async selectProject(id: string): Promise<void> {

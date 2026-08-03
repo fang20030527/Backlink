@@ -358,4 +358,22 @@ describe('runtime UI API', () => {
       origins: ['https://direct.evolink.ai/*'],
     });
   });
+
+  it('deletes a project without requesting any site permission', async () => {
+    const request = vi.fn();
+    const sendMessage = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal('chrome', {
+      permissions: { contains: vi.fn(), request },
+      runtime: { sendMessage },
+    });
+
+    await createRuntimeUiApi().deleteProject('project-1');
+
+    expect(sendMessage).toHaveBeenCalledWith({
+      type: 'UI_ACTION',
+      action: 'deleteProject',
+      payload: { id: 'project-1' },
+    });
+    expect(request).not.toHaveBeenCalled();
+  });
 });

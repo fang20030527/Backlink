@@ -231,6 +231,30 @@ describe('UiController bounded V2 boundary', () => {
     expect((await settings.getAppSettings()).activeProjectId).toBe(project.id);
   });
 
+  it('deletes a project and moves the active selection to the next project', async () => {
+    const settings = new SettingsStore(new MemoryStorageArea());
+    const second = {
+      ...project,
+      id: 'project-2',
+      title: 'Second project',
+      url: 'https://second.example/',
+      anchorText: 'second project guide',
+      email: 'second@example.com',
+    };
+    await settings.saveProject(project);
+    await settings.saveProject(second);
+    await settings.saveAppSettings({ activeProjectId: project.id });
+    const instance = controller({ settings });
+
+    await expect(instance.dispatch('deleteProject', { id: project.id })).resolves
+      .toBeUndefined();
+    await expect(settings.getProject(project.id)).resolves.toBeUndefined();
+    expect((await settings.getAppSettings()).activeProjectId).toBe(second.id);
+
+    await instance.dispatch('deleteProject', { id: second.id });
+    expect((await settings.getAppSettings()).activeProjectId).toBe('');
+  });
+
   it('returns overview profile DTOs and redacts the API key', async () => {
     const settings = new SettingsStore(new MemoryStorageArea());
     await settings.saveProject(project);

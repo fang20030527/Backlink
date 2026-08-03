@@ -84,6 +84,10 @@ export class SettingsStore {
     return this.profiles.save(project);
   }
 
+  async deleteProject(id: string): Promise<ProjectRecord[]> {
+    return this.profiles.delete(id);
+  }
+
   async getProjectRecord(id: string): Promise<ProjectRecord | undefined> {
     return this.profiles.get(id);
   }
