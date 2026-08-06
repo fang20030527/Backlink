@@ -36,6 +36,29 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+async function hasInteractiveDocument(tabId: number): Promise<boolean> {
+  try {
+    const [result] = await chrome.scripting.executeScript({
+      target: { tabId },
+      func: () => document.readyState,
+    });
+    return result?.result === 'interactive' || result?.result === 'complete';
+  } catch {
+    return false;
+  }
+}
+
+async function isReadyWebDocument(tab: chrome.tabs.Tab): Promise<boolean> {
+  if (
+    tab.id === undefined
+    || typeof tab.url !== 'string'
+    || !/^https?:\/\//iu.test(tab.url)
+  ) return false;
+  if (tab.status === 'complete') return true;
+  await assertCandidatePermission(tab.url);
+  return hasInteractiveDocument(tab.id);
+}
+
 async function waitForComplete(tabId: number): Promise<void> {
   const startedAt = Date.now();
   let readySince = 0;
@@ -46,11 +69,7 @@ async function waitForComplete(tabId: number): Promise<void> {
     } catch {
       throw new Error('target_tab_missing');
     }
-    const ready = (
-      tab.status === 'complete'
-      && typeof tab.url === 'string'
-      && /^https?:\/\//iu.test(tab.url)
-    );
+    const ready = await isReadyWebDocument(tab);
     if (ready) {
       readySince ||= Date.now();
       if (Date.now() - readySince >= 100) return;

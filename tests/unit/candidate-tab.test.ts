@@ -112,6 +112,45 @@ describe('candidate tab gateway', () => {
     expect(update).not.toHaveBeenCalled();
   });
 
+  it('analyzes a DOM-ready page while nonessential resources keep loading', async () => {
+    const executeScript = vi.fn(async (details: { func?: unknown }) => (
+      'func' in details
+        ? [{ result: 'interactive' }]
+        : []
+    ));
+    const sendMessage = vi.fn().mockResolvedValue(analysis());
+    vi.stubGlobal('chrome', {
+      permissions: { contains: vi.fn().mockResolvedValue(true) },
+      tabs: {
+        get: vi.fn().mockResolvedValue({
+          id: 42,
+          status: 'loading',
+          url: identity.finalUrl,
+        }),
+        sendMessage,
+      },
+      scripting: { executeScript },
+    });
+
+    await expect(new CandidateTabGateway().analyzeExisting(42, {
+      allowBodyLinkFallback: true,
+      requireRecentComment: false,
+      blockCaptcha: false,
+      maxCommentAgeYears: 2,
+      now: '2026-08-02T00:00:00.000Z',
+    })).resolves.toMatchObject({
+      tabId: 42,
+      requestedUrl: identity.finalUrl,
+    });
+    expect(executeScript).toHaveBeenCalledWith({
+      target: { tabId: 42 },
+      files: ['content-scripts/candidate.js'],
+    });
+    expect(sendMessage).toHaveBeenCalledWith(42, expect.objectContaining({
+      type: 'ANALYZE_CANDIDATE',
+    }));
+  });
+
   it('fails closed when a candidate redirects to an unauthorized origin', async () => {
     const contains = vi.fn()
       .mockResolvedValueOnce(true)

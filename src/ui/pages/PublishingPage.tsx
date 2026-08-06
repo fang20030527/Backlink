@@ -15,6 +15,8 @@ function messageFor(reason: unknown): string {
     project_incomplete: '项目资料不完整，请先补齐五项。',
     ai_not_configured: '请先在设置中配置 AI。',
     candidate_permission_missing: '请授权当前目标站点后重试。',
+    target_document_unavailable: '目标页面仍在加载或暂时无法读取，请刷新页面后重试。',
+    target_tab_missing: '找不到目标标签页，请回到网页后重新识别。',
     target_document_changed: '页面内容或表单已变化，请重新提取。',
     profile_changed: '项目资料已变化，请重新选择并生成。',
     publishing_session_changed: '发布会话已变化，请重新识别页面后再生成。',
