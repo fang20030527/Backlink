@@ -26,15 +26,17 @@ function messageFor(reason: unknown): string {
 export function PublishingPage({
   api,
   snapshot,
+  entryRequest,
   onChanged,
 }: {
   api: UiApi;
   snapshot: UiOverviewSnapshot;
+  entryRequest?: Promise<PublishingWorkbenchSnapshot> | null;
   onChanged(): Promise<void>;
 }) {
   const [workbench, setWorkbench] =
     useState<PublishingWorkbenchSnapshot | null>(null);
-  const [mode, setMode] = useState<'queue' | 'current_tab'>('queue');
+  const [mode, setMode] = useState<'queue' | 'current_tab'>('current_tab');
   const [articleText, setArticleText] = useState('');
   const [projectId, setProjectId] = useState(snapshot.activeProjectId);
   const [reviewedComment, setReviewedComment] = useState('');
@@ -44,20 +46,23 @@ export function PublishingPage({
 
   useEffect(() => {
     let active = true;
-    void api.getPublishingWorkbench().then((value) => {
+    if (entryRequest) setBusy('extract');
+    const request = entryRequest ?? api.getPublishingWorkbench();
+    void request.then((value) => {
       if (active) setWorkbench(value);
     }).catch((reason: unknown) => {
       if (active) setFeedback(messageFor(reason));
+    }).finally(() => {
+      if (active && entryRequest) setBusy('');
     });
     return () => {
       active = false;
     };
-  }, [api]);
+  }, [api, entryRequest]);
 
   useEffect(() => {
     const session = workbench?.active;
     if (!session) return;
-    setMode(session.sourceMode);
     setArticleText(session.editedArticleText);
     setProjectId(session.projectId);
     setReviewedComment(session.reviewedComment);
@@ -137,17 +142,23 @@ export function PublishingPage({
       <div className="publishing-mode" role="group" aria-label="发布来源">
         <button
           type="button"
-          aria-pressed={mode === 'queue'}
-          onClick={() => setMode('queue')}
+          aria-pressed={mode === 'current_tab'}
+          onClick={() => {
+            setMode('current_tab');
+            setFeedback('');
+          }}
         >
-          采集队列
+          当前页面
         </button>
         <button
           type="button"
-          aria-pressed={mode === 'current_tab'}
-          onClick={() => setMode('current_tab')}
+          aria-pressed={mode === 'queue'}
+          onClick={() => {
+            setMode('queue');
+            setFeedback('');
+          }}
         >
-          当前标签页
+          采集队列
         </button>
       </div>
 
@@ -167,7 +178,7 @@ export function PublishingPage({
               : () => api.extractCurrentPublishingTab(),
           )}
         >
-          {mode === 'queue' ? '提取队列下一条' : '提取当前标签页'}
+          {mode === 'queue' ? '提取队列下一条' : '识别当前页面'}
         </button>
       )}
 
@@ -178,7 +189,9 @@ export function PublishingPage({
         <p className="empty-copy">
           {mode === 'queue'
             ? '队列中没有待处理页面。'
-            : '点击上方按钮提取当前标签页。'}
+            : busy === 'extract'
+              ? '正在识别当前页面…'
+              : '当前页面识别失败，请点击上方按钮重试。'}
         </p>
       )}
 
@@ -216,10 +229,10 @@ export function PublishingPage({
                 onClick={() => void run(
                   'extract',
                   () => api.extractCurrentPublishingTab(),
-                  '已重新提取当前标签页',
+                  '已重新识别当前页面',
                 )}
               >
-                重新提取
+                重新识别
               </button>
             )}
             {session.sourceMode === 'queue' && (

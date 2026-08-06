@@ -659,6 +659,7 @@ test('runs the five-field collection-to-review-to-fill flow with zero comment PO
 
     await panel.getByRole('button', { name: '发布', exact: true }).click();
     const queueId = (await publishingPage(panel)).rows[0]!.id;
+    await panel.getByRole('button', { name: '采集队列' }).click();
     await panel.getByRole('button', { name: '提取队列下一条' }).click();
     await expect(panel.getByLabel('页面正文')).toBeVisible();
     await panel.getByLabel('页面正文').fill(
@@ -718,8 +719,6 @@ test('fills a warned Turnstile zero-comments page from current-tab mode without 
       });
     }, candidateTabId!);
     await panel.getByRole('button', { name: '发布', exact: true }).click();
-    await panel.getByRole('button', { name: '当前标签页' }).click();
-    await panel.getByRole('button', { name: '提取当前标签页' }).click();
 
     await expect(panel.getByText('CAPTCHA / Turnstile')).toBeVisible();
     await expect(panel.getByText('当前页面显示 0 条评论')).toBeVisible();
@@ -759,6 +758,7 @@ test('keeps a legacy automatic project review-only and renders one independent a
     const panel = await context.newPage();
     await panel.goto(`chrome-extension://${extensionId}/sidepanel.html`);
     await panel.getByRole('button', { name: '发布', exact: true }).click();
+    await panel.getByRole('button', { name: '采集队列' }).click();
     await panel.getByRole('button', { name: '提取队列下一条' }).click();
     await panel.getByRole('checkbox', {
       name: /在正文中加入一个锚链接/,

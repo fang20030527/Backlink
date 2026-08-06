@@ -180,8 +180,6 @@ test('Radio Ink real page extracts, generates bilingual review and fills without
     await panel.goto(`chrome-extension://${extensionId}/sidepanel.html`);
     await pointCurrentTabAt(panel, tabId);
     await panel.getByRole('button', { name: '发布', exact: true }).click();
-    await panel.getByRole('button', { name: '当前标签页' }).click();
-    await panel.getByRole('button', { name: '提取当前标签页' }).click();
 
     await expect(panel.getByLabel('页面正文')).toHaveValue(
       /SiriusXM|local advertising/u,

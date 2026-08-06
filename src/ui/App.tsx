@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { EXTENSION_BUILD_ID } from '../core/build';
+import type {
+  PublishingWorkbenchSnapshot,
+} from '../platform/publishing-workbench-controller';
 import {
   createRuntimeUiApi,
   type UiApi,
@@ -83,6 +86,8 @@ function normalizeOverview(
 
 export function App({ api = createRuntimeUiApi() }: { api?: UiApi }) {
   const [active, setActive] = useState<TabId>('collection');
+  const [publishingEntryRequest, setPublishingEntryRequest] =
+    useState<Promise<PublishingWorkbenchSnapshot> | null>(null);
   const loadOverview = useCallback(async () => {
     return normalizeOverview(await api.getOverview());
   }, [api]);
@@ -150,6 +155,7 @@ export function App({ api = createRuntimeUiApi() }: { api?: UiApi }) {
       <PublishingPage
         api={api}
         snapshot={snapshot}
+        entryRequest={publishingEntryRequest}
         onChanged={async () => { await refreshSnapshot(); }}
       />
     ),
@@ -212,7 +218,14 @@ export function App({ api = createRuntimeUiApi() }: { api?: UiApi }) {
               key={tab.id}
               aria-label={tab.label}
               aria-current={active === tab.id ? 'page' : undefined}
-              onClick={() => setActive(tab.id)}
+              onClick={() => {
+                if (tab.id === 'publishing') {
+                  const request = api.extractCurrentPublishingTab();
+                  void request.catch(() => undefined);
+                  setPublishingEntryRequest(request);
+                }
+                setActive(tab.id);
+              }}
             >
               <span>{tab.mark}</span>{tab.label}
               {auditCount && <span aria-hidden="true">{auditCount}</span>}

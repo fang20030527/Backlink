@@ -161,17 +161,29 @@ const workbench: PublishingWorkbenchSnapshot = {
   },
 };
 
+const currentTabWorkbench: PublishingWorkbenchSnapshot = {
+  ...workbench,
+  queuePosition: 0,
+  queueTotal: 0,
+  active: {
+    ...workbench.active!,
+    sourceMode: 'current_tab',
+    queueId: '',
+    storeRef: null,
+  },
+};
+
 function fakeApi(): UiApi {
   return {
     getOverview: vi.fn().mockResolvedValue(overview),
     getPublishingWorkbench: vi.fn().mockResolvedValue(workbench),
     prepareNextPublishingQueue: vi.fn().mockResolvedValue(workbench),
-    extractCurrentPublishingTab: vi.fn().mockResolvedValue(workbench),
-    savePublishingDraft: vi.fn().mockResolvedValue(workbench),
-    generatePublishingComment: vi.fn().mockResolvedValue(workbench),
+    extractCurrentPublishingTab: vi.fn().mockResolvedValue(currentTabWorkbench),
+    savePublishingDraft: vi.fn().mockResolvedValue(currentTabWorkbench),
+    generatePublishingComment: vi.fn().mockResolvedValue(currentTabWorkbench),
     fillPublishingSession: vi.fn().mockResolvedValue({
-      ...workbench,
-      active: { ...workbench.active!, status: 'filled' },
+      ...currentTabWorkbench,
+      active: { ...currentTabWorkbench.active!, status: 'filled' },
     }),
     skipPublishingSession: vi.fn().mockResolvedValue({
       active: null,
@@ -409,11 +421,12 @@ describe('Side Panel V2 workflow', () => {
     const api = await renderApp();
     fireEvent.click(screen.getByRole('button', { name: '发布' }));
 
-    await waitFor(() => expect(api.getPublishingWorkbench).toHaveBeenCalled());
+    await waitFor(() => expect(api.extractCurrentPublishingTab).toHaveBeenCalled());
+    expect(screen.getByRole('button', { name: '当前页面' }))
+      .toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: '采集队列' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '当前标签页' })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByLabelText('页面正文')).toHaveValue(
-      workbench.active?.editedArticleText,
+      currentTabWorkbench.active?.editedArticleText,
     ));
     expect(screen.getByText('CAPTCHA / Turnstile')).toBeInTheDocument();
     expect(screen.getByText('当前页面显示 0 条评论')).toBeInTheDocument();
