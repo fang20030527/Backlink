@@ -27,6 +27,12 @@ function messageFor(reason: unknown): string {
   if (message.startsWith('AI comment failed quality checks:')) {
     return 'AI 已返回内容，但连续生成结果均未通过评论质量检查，请重试。';
   }
+  if (
+    /Receiving end does not exist|Could not establish connection|message port closed/iu
+      .test(message)
+  ) {
+    return '页面识别脚本暂时未连接，请稍后重试识别当前页面。';
+  }
   return known[message] ?? (message || '操作失败');
 }
 

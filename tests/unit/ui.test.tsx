@@ -16,6 +16,7 @@ import type {
   UiApi,
   UiOverviewSnapshot,
 } from '../../src/ui/api';
+import { PublishingPage } from '../../src/ui/pages/PublishingPage';
 
 const project = {
   id: 'project-1',
@@ -463,11 +464,19 @@ describe('Side Panel V2 workflow', () => {
     api.generatePublishingComment = vi.fn().mockRejectedValue(
       new Error('EvoLink API Key 无效或已过期'),
     );
-    await renderApp(api);
-    fireEvent.click(screen.getByRole('button', { name: '发布' }));
+    render(
+      <PublishingPage
+        api={api}
+        snapshot={overview}
+        entryRequest={Promise.resolve(currentTabWorkbench)}
+        onChanged={vi.fn().mockResolvedValue(undefined)}
+      />,
+    );
 
     const actions = await screen.findByRole('group', { name: '发布快捷操作' });
-    fireEvent.click(screen.getByRole('button', { name: '重新生成评论' }));
+    const generate = screen.getByRole('button', { name: '重新生成评论' });
+    await waitFor(() => expect(generate).toBeEnabled());
+    fireEvent.click(generate);
 
     await waitFor(() => {
       expect(api.generatePublishingComment).toHaveBeenCalledWith('session-1');

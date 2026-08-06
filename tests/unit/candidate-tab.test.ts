@@ -151,6 +151,40 @@ describe('candidate tab gateway', () => {
     }));
   });
 
+  it('reconnects when the page listener is replaced during analysis', async () => {
+    const executeScript = vi.fn().mockResolvedValue([]);
+    const sendMessage = vi.fn()
+      .mockRejectedValueOnce(new Error(
+        'Could not establish connection. Receiving end does not exist.',
+      ))
+      .mockResolvedValueOnce(analysis());
+    vi.stubGlobal('chrome', {
+      permissions: { contains: vi.fn().mockResolvedValue(true) },
+      tabs: {
+        get: vi.fn().mockResolvedValue({
+          id: 42,
+          status: 'complete',
+          url: identity.finalUrl,
+        }),
+        sendMessage,
+      },
+      scripting: { executeScript },
+    });
+
+    await expect(new CandidateTabGateway().analyzeExisting(42, {
+      allowBodyLinkFallback: true,
+      requireRecentComment: false,
+      blockCaptcha: false,
+      maxCommentAgeYears: 2,
+      now: '2026-08-02T00:00:00.000Z',
+    })).resolves.toMatchObject({
+      tabId: 42,
+      requestedUrl: identity.finalUrl,
+    });
+    expect(executeScript).toHaveBeenCalledTimes(2);
+    expect(sendMessage).toHaveBeenCalledTimes(2);
+  });
+
   it('fails closed when a candidate redirects to an unauthorized origin', async () => {
     const contains = vi.fn()
       .mockResolvedValueOnce(true)
@@ -407,6 +441,6 @@ describe('candidate tab gateway', () => {
       },
     });
     expect(sendMessage.mock.calls[2]?.[1]).not.toHaveProperty('form');
-    expect(contains).toHaveBeenCalledTimes(3);
+    expect(contains).toHaveBeenCalledTimes(4);
   });
 });

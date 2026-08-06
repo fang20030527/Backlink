@@ -156,6 +156,29 @@ class BoundCandidatePage {
   }
 }
 
+function isCandidateConnectionError(reason: unknown): boolean {
+  const message = reason instanceof Error ? reason.message : String(reason);
+  return /Receiving end does not exist|Could not establish connection|message port closed/iu
+    .test(message);
+}
+
+async function analyzeCandidatePage(
+  tabId: number,
+  policy?: CandidateProbePolicy,
+): Promise<CandidateAnalysis> {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    await assertCandidatePermission(await tabUrl(tabId));
+    try {
+      await injectCandidateScript(tabId);
+      return await new BoundCandidatePage(tabId).analyze(policy);
+    } catch (reason) {
+      if (!isCandidateConnectionError(reason)) throw reason;
+      if (attempt < 2) await sleep(100);
+    }
+  }
+  throw new Error('target_document_unavailable');
+}
+
 export class CandidateTabGateway {
   async analyzeExisting(
     tabId: number,
@@ -164,8 +187,7 @@ export class CandidateTabGateway {
     await waitForComplete(tabId);
     const requestedUrl = await tabUrl(tabId);
     await assertCandidatePermission(requestedUrl);
-    await injectCandidateScript(tabId);
-    const analysis = await new BoundCandidatePage(tabId).analyze(policy);
+    const analysis = await analyzeCandidatePage(tabId, policy);
     const loadedUrl = await tabUrl(tabId);
     assertExactTabUrl(loadedUrl, requestedUrl);
     assertExactTabUrl(analysis.pageIdentity.finalUrl, loadedUrl);
@@ -187,8 +209,7 @@ export class CandidateTabGateway {
       await waitForComplete(tab.id);
       const loadedUrl = await tabUrl(tab.id);
       await assertCandidatePermission(loadedUrl);
-      await injectCandidateScript(tab.id);
-      const analysis = await new BoundCandidatePage(tab.id).analyze(policy);
+      const analysis = await analyzeCandidatePage(tab.id, policy);
       assertExactTabUrl(analysis.pageIdentity.finalUrl, loadedUrl);
       if (!analysis.publishable) {
         await chrome.tabs.remove(tab.id).catch(() => undefined);
@@ -211,13 +232,7 @@ export class CandidateTabGateway {
       await waitForComplete(tab.id);
       const loadedUrl = await tabUrl(tab.id);
       await assertCandidatePermission(loadedUrl);
-      try {
-        await injectCandidateScript(tab.id);
-      } catch (error) {
-        await assertCandidatePermission(await tabUrl(tab.id));
-        throw error;
-      }
-      const analysis = await new BoundCandidatePage(tab.id).analyze(policy);
+      const analysis = await analyzeCandidatePage(tab.id, policy);
       assertExactTabUrl(analysis.pageIdentity.finalUrl, loadedUrl);
       return analysis;
     } finally {
@@ -247,10 +262,9 @@ export class CandidateTabGateway {
     await chrome.tabs.update(tabId, { active: true });
     await waitForComplete(tabId);
     assertExactTabUrl(await tabUrl(tabId), identity.finalUrl);
-    await injectCandidateScript(tabId);
     const page = new BoundCandidatePage(tabId);
     const policy = publishingCandidateProbePolicy(new Date().toISOString());
-    const analysis = await page.analyze(policy);
+    const analysis = await analyzeCandidatePage(tabId, policy);
     assertSamePageIdentity(identity, analysis.pageIdentity);
     if (!analysis.publishable || !analysis.form) {
       throw new Error('form_changed');
