@@ -458,6 +458,22 @@ describe('Side Panel V2 workflow', () => {
     expect(screen.getByText('生成时译文，原评论已编辑')).toBeInTheDocument();
   });
 
+  it('shows AI generation failures beside the publishing actions', async () => {
+    const api = fakeApi();
+    api.generatePublishingComment = vi.fn().mockRejectedValue(
+      new Error('EvoLink API Key 无效或已过期'),
+    );
+    await renderApp(api);
+    fireEvent.click(screen.getByRole('button', { name: '发布' }));
+
+    const actions = await screen.findByRole('group', { name: '发布快捷操作' });
+    fireEvent.click(screen.getByRole('button', { name: '重新生成评论' }));
+
+    const error = await screen.findByRole('alert');
+    expect(actions).toContainElement(error);
+    expect(error).toHaveTextContent('EvoLink API Key 无效或已过期');
+  });
+
   it('keeps AI configuration in Settings rather than the project form', async () => {
     const api = await renderApp();
     fireEvent.click(screen.getByRole('button', { name: '设置' }));

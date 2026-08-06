@@ -19,8 +19,16 @@ function messageFor(reason: unknown): string {
     profile_changed: '项目资料已变化，请重新选择并生成。',
     rollback_failed: '填表失败且未完全回滚，请人工检查页面。',
     fill_failed: '填表失败，已回滚全部字段。',
+    'Failed to fetch': '无法连接 AI 服务，请检查网络或 Base URL 后重试。',
   };
+  if (message.startsWith('AI comment failed quality checks:')) {
+    return 'AI 已返回内容，但连续生成结果均未通过评论质量检查，请重试。';
+  }
   return known[message] ?? (message || '操作失败');
+}
+
+function isSuccessFeedback(feedback: string): boolean {
+  return feedback.startsWith('已') || feedback.startsWith('评论已');
 }
 
 export function PublishingPage({
@@ -314,16 +322,30 @@ export function PublishingPage({
                 ? `已填入 ${session.analysis.formCount} 个表单 · 尚未提交`
                 : `已识别 ${session.analysis.formCount} 个表单 · 只填入，不提交`}
             </span>
+            {feedback && (
+              <p
+                className={`action-feedback publishing-action-feedback ${
+                  isSuccessFeedback(feedback)
+                    ? 'action-feedback--success'
+                    : 'action-feedback--error'
+                }`}
+                role={isSuccessFeedback(feedback) ? 'status' : 'alert'}
+              >
+                {feedback}
+              </p>
+            )}
           </div>
         </div>
       )}
 
-      {feedback && (
+      {feedback && (!session || session.sourceMode !== mode) && (
         <p
           className={`action-feedback ${
-            feedback.includes('已') ? 'action-feedback--success' : 'action-feedback--error'
+            isSuccessFeedback(feedback)
+              ? 'action-feedback--success'
+              : 'action-feedback--error'
           }`}
-          role="status"
+          role={isSuccessFeedback(feedback) ? 'status' : 'alert'}
         >
           {feedback}
         </p>

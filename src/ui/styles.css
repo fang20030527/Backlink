@@ -683,6 +683,11 @@ button:disabled {
   font: 9px ui-monospace, monospace;
   text-align: center;
 }
+.publishing-action-feedback {
+  grid-column: 1 / -1;
+  margin: 0;
+  text-align: center;
+}
 .publishing-legacy-reviews {
   margin-top: 18px;
   padding: 10px;
