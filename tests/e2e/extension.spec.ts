@@ -671,7 +671,7 @@ test('runs the five-field collection-to-review-to-fill flow with zero comment PO
 
     const edited = 'The explanation about preserving future choices makes the trade-off between immediate and later moves concrete.';
     await panel.getByLabel('原语言评论').fill(edited);
-    await panel.getByRole('button', { name: '一键填入' }).click();
+    await panel.getByRole('button', { name: '自动填充' }).click();
     await expect(panel.getByText('已填入，尚未提交', { exact: true }))
       .toBeVisible();
 
@@ -728,7 +728,7 @@ test('fills a warned Turnstile zero-comments page from current-tab mode without 
     const reviewed =
       'The point about preserving future choices is especially relevant to this puzzle workflow.';
     await panel.getByLabel('原语言评论').fill(reviewed);
-    await panel.getByRole('button', { name: '一键填入' }).click();
+    await panel.getByRole('button', { name: '自动填充' }).click();
 
     await expect(candidate.locator('#author')).toHaveValue('Test Brand');
     await expect(candidate.locator('#email')).toHaveValue(
@@ -771,7 +771,7 @@ test('keeps a legacy automatic project review-only and renders one independent a
 
     const edited = 'The discussion of future choices is useful because one move can constrain several later decisions.';
     await panel.getByLabel('原语言评论').fill(edited);
-    await panel.getByRole('button', { name: '一键填入' }).click();
+    await panel.getByRole('button', { name: '自动填充' }).click();
     await expect(panel.getByText('已填入，尚未提交', { exact: true }))
       .toBeVisible();
 

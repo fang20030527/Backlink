@@ -495,15 +495,17 @@ button:disabled {
 }
 .subnav button[aria-selected="true"] { border-bottom-color: var(--ink); }
 .page--publishing .page--audit .page-heading { margin-top: 8px; }
-.page--publishing { padding-bottom: 18px; }
+.page--publishing { padding-bottom: 96px; }
+.page--publishing > .masthead { margin-bottom: 14px; }
+.page--publishing > .masthead h1 { font-size: 27px; }
 .publishing-mode {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  margin-bottom: 12px;
+  margin-bottom: 9px;
   border: 1px solid var(--ink);
 }
 .publishing-mode button {
-  min-height: 42px;
+  min-height: 38px;
   border: 0;
   background: var(--panel);
   color: var(--muted);
@@ -515,21 +517,21 @@ button:disabled {
   color: var(--acid);
 }
 .publishing-extract { width: 100%; margin-bottom: 16px; }
-.publishing-workbench { display: grid; gap: 14px; }
+.publishing-workbench { display: grid; gap: 10px; }
 .publishing-card {
   min-width: 0;
   margin: 0;
-  padding: 14px;
+  padding: 12px;
   border: 1px solid var(--ink);
   background: var(--panel);
-  box-shadow: 4px 4px 0 var(--ink);
+  box-shadow: 3px 3px 0 var(--ink);
 }
 .publishing-card__head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 12px;
+  margin-bottom: 9px;
 }
 .publishing-card__head h2 { margin: 0; }
 .publishing-card label {
@@ -539,7 +541,8 @@ button:disabled {
   font-size: 11px;
   font-weight: 700;
 }
-.publishing-card textarea { min-height: 135px; resize: vertical; }
+.publishing-card textarea { min-height: 112px; resize: vertical; }
+.publishing-comment-card textarea { min-height: 96px; }
 .publishing-page-meta {
   display: grid;
   grid-template-columns: 1fr auto;
@@ -581,10 +584,16 @@ button:disabled {
   letter-spacing: .08em;
   text-transform: uppercase;
 }
+.publishing-project-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+  gap: 7px;
+}
 .publishing-project-option {
   grid-template-columns: auto 1fr !important;
   align-items: start;
-  padding: 10px;
+  min-width: 0;
+  padding: 9px;
   border: 1px solid var(--line);
   background: #fffef8;
 }
@@ -593,13 +602,16 @@ button:disabled {
   box-shadow: inset 4px 0 0 var(--acid);
 }
 .publishing-project-option input { width: auto; margin-top: 3px; }
+.publishing-project-option > span { min-width: 0; }
 .publishing-project-option strong,
 .publishing-project-option small { display: block; color: var(--ink); }
 .publishing-project-option small {
   margin-top: 3px;
+  overflow: hidden;
   color: var(--muted);
   font-weight: 400;
-  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .translation-heading {
   display: flex;
@@ -629,19 +641,48 @@ button:disabled {
   margin-top: 9px;
 }
 .publishing-switch input { width: auto; }
-.publishing-actions {
-  position: sticky;
-  bottom: 64px;
-  z-index: 3;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(72px, 1fr));
+.publishing-secondary-actions {
+  display: flex;
+  justify-content: center;
   gap: 7px;
-  padding: 8px;
-  border: 1px solid var(--ink);
+}
+.publishing-secondary-actions .button {
+  min-height: 34px;
+  padding: 6px 10px;
+  font-size: 10px;
+}
+.publishing-actions {
+  position: fixed;
+  right: 0;
+  bottom: 59px;
+  left: 0;
+  z-index: 4;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px 8px;
+  padding: 8px 16px 6px;
+  border-top: 1px solid var(--ink);
   background: rgb(248 246 237 / 96%);
   backdrop-filter: blur(12px);
+  box-shadow: 0 -8px 20px rgb(24 26 23 / 10%);
 }
-.publishing-actions .button { min-width: 0; padding-inline: 7px; font-size: 11px; }
+.publishing-actions .button {
+  min-width: 0;
+  min-height: 44px;
+  padding-inline: 7px;
+  font-size: 12px;
+}
+.publishing-actions .button--generate {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--acid);
+}
+.publishing-form-status {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font: 9px ui-monospace, monospace;
+  text-align: center;
+}
 .publishing-legacy-reviews {
   margin-top: 18px;
   padding: 10px;

@@ -194,7 +194,7 @@ test('Radio Ink real page extracts, generates bilingual review and fills without
     const reviewed =
       'SiriusXM pairing record-low churn with a push into local advertising is a notable strategy shift. The Audacy partnership adds local inventory, while Pandora’s user decline shows why a broader ad mix matters.';
     await panel.getByLabel('原语言评论').fill(reviewed);
-    await panel.getByRole('button', { name: '一键填入' }).click();
+    await panel.getByRole('button', { name: '自动填充' }).click();
     await expect(panel.getByText('已填入，尚未提交', { exact: true }))
       .toBeVisible();
 

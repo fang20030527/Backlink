@@ -125,7 +125,7 @@ export function PublishingPage({
       <header className="masthead">
         <div>
           <span className="eyebrow">Semi-automatic publishing</span>
-          <h1 id="publishing-title">评论发布工作台</h1>
+          <h1 id="publishing-title">评论发布</h1>
         </div>
         {session?.sourceMode === 'queue' && (
           <span className="counter">
@@ -152,7 +152,7 @@ export function PublishingPage({
       </div>
 
       <p className="section-note">
-        插件只提取、生成并填入字段，绝不点击提交按钮。验证码与最终提交由你处理。
+        提取页面、生成评论并自动填入表单；验证码和最终提交仍由你确认。
       </p>
 
       {(!session || session.sourceMode !== mode) && (
@@ -207,7 +207,7 @@ export function PublishingPage({
               setEmbedBodyLink(value);
             }}
           />
-          <div className="publishing-actions">
+          <div className="publishing-secondary-actions" aria-label="当前页面操作">
             {session.sourceMode === 'current_tab' && (
               <button
                 className="button button--ghost"
@@ -250,8 +250,25 @@ export function PublishingPage({
                 下一条
               </button>
             )}
+          </div>
+          {draftDirty && session.generated && (
+            <p className="action-feedback action-feedback--error" role="status">
+              页面正文、项目或链接方式已变化，请重新生成评论。
+            </p>
+          )}
+          {session.status === 'filled' && (
+            <p className="action-feedback action-feedback--success" role="status">
+              已自动填入 {session.analysis.formCount} 个表单，尚未提交。
+              请在目标页面人工检查。
+            </p>
+          )}
+          <div
+            className="publishing-actions"
+            role="group"
+            aria-label="发布快捷操作"
+          >
             <button
-              className="button button--ghost"
+              className="button button--generate"
               type="button"
               disabled={!canGenerate}
               onClick={() => void run(
@@ -260,7 +277,9 @@ export function PublishingPage({
                 '评论已生成，请人工审核',
               )}
             >
-              {session.generated ? '重新生成' : '生成评论'}
+              {busy === 'generate'
+                ? '生成中…'
+                : session.generated ? '重新生成评论' : '生成评论'}
             </button>
             <button
               className="button button--primary"
@@ -275,19 +294,14 @@ export function PublishingPage({
                 '已填入，尚未提交',
               )}
             >
-              一键填入
+              {busy === 'fill' ? '填充中…' : '自动填充'}
             </button>
+            <span className="publishing-form-status">
+              {session.status === 'filled'
+                ? `已填入 ${session.analysis.formCount} 个表单 · 尚未提交`
+                : `已识别 ${session.analysis.formCount} 个表单 · 只填入，不提交`}
+            </span>
           </div>
-          {draftDirty && session.generated && (
-            <p className="action-feedback action-feedback--error" role="status">
-              页面正文、项目或链接方式已变化，请重新生成评论。
-            </p>
-          )}
-          {session.status === 'filled' && (
-            <p className="action-feedback action-feedback--success" role="status">
-              已填入，尚未提交。请在目标页面人工检查。
-            </p>
-          )}
         </div>
       )}
 

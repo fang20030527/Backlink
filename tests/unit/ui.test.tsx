@@ -391,7 +391,10 @@ describe('Side Panel V2 workflow', () => {
 
     expect(await screen.findByRole('heading', { name: '创建首个项目' }))
       .toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: '项目管理' })).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByRole('heading', { name: '项目管理' }))
+        .not.toBeInTheDocument();
+    });
     expect(screen.getByRole('button', { name: '保存项目' })).toBeInTheDocument();
   });
 
@@ -402,7 +405,7 @@ describe('Side Panel V2 workflow', () => {
     expect(screen.getByLabelText('最多页数')).toHaveValue(7);
   });
 
-  it('renders the unified bilingual publishing workbench without a submit action', async () => {
+  it('renders a compact bilingual publishing flow with explicit autofill', async () => {
     const api = await renderApp();
     fireEvent.click(screen.getByRole('button', { name: '发布' }));
 
@@ -416,7 +419,14 @@ describe('Side Panel V2 workflow', () => {
     expect(screen.getByText('当前页面显示 0 条评论')).toBeInTheDocument();
     expect(screen.getByLabelText('中文译文')).toHaveAttribute('readonly');
     expect(screen.getByText('表单 1 个 · 链接写入 Website 字段')).toBeInTheDocument();
+    expect(screen.getByText('已识别 1 个表单 · 只填入，不提交')).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: '发布快捷操作' }))
+      .toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '重新生成评论' }))
+      .toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /提交评论|自动提交|Post Comment/ }))
+      .not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '一键填入' }))
       .not.toBeInTheDocument();
 
     const editor = screen.getByLabelText('原语言评论');
@@ -425,7 +435,7 @@ describe('Side Panel V2 workflow', () => {
         value: 'The explanation about preserving future move options was the most useful part.',
       },
     });
-    fireEvent.click(screen.getByRole('button', { name: '一键填入' }));
+    fireEvent.click(screen.getByRole('button', { name: '自动填充' }));
 
     await waitFor(() => expect(api.fillPublishingSession).toHaveBeenCalledWith({
       sessionId: 'session-1',
