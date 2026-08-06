@@ -32,6 +32,8 @@ const tabs = [
   { id: 'settings', label: '设置', mark: '05' },
 ] satisfies Array<{ id: TabId; label: string; mark: string }>;
 
+const runtimeUiApi = createRuntimeUiApi();
+
 function normalizeOverview(
   snapshot: UiOverviewSnapshot,
 ): UiOverviewSnapshot {
@@ -84,7 +86,7 @@ function normalizeOverview(
   };
 }
 
-export function App({ api = createRuntimeUiApi() }: { api?: UiApi }) {
+export function App({ api = runtimeUiApi }: { api?: UiApi }) {
   const [active, setActive] = useState<TabId>('collection');
   const [publishingEntryRequest, setPublishingEntryRequest] =
     useState<Promise<PublishingWorkbenchSnapshot> | null>(null);

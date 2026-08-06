@@ -90,6 +90,8 @@ function requireSession(
 export class PublishingWorkbenchController {
   private readonly clock: () => Date;
   private readonly createId: () => string;
+  private readonly generationRequests =
+    new Map<string, Promise<PublishingWorkbenchSnapshot>>();
 
   constructor(private readonly options: PublishingWorkbenchControllerOptions) {
     this.clock = options.clock ?? (() => new Date());
@@ -228,7 +230,21 @@ export class PublishingWorkbenchController {
     return this.snapshotFor(next);
   }
 
-  async generate(sessionId: string): Promise<PublishingWorkbenchSnapshot> {
+  generate(sessionId: string): Promise<PublishingWorkbenchSnapshot> {
+    const pending = this.generationRequests.get(sessionId);
+    if (pending) return pending;
+    const request = this.generateOnce(sessionId).finally(() => {
+      if (this.generationRequests.get(sessionId) === request) {
+        this.generationRequests.delete(sessionId);
+      }
+    });
+    this.generationRequests.set(sessionId, request);
+    return request;
+  }
+
+  private async generateOnce(
+    sessionId: string,
+  ): Promise<PublishingWorkbenchSnapshot> {
     const state = await this.options.sessions.get();
     const session = requireSession(state, sessionId);
     const [project, app] = await Promise.all([

@@ -281,6 +281,11 @@ describe('PublishingWorkbenchController', () => {
     const forSettings = vi.fn();
     const forRef = vi.fn();
     const analyzeExisting = vi.fn(async () => currentAnalysis);
+    const generateBilingual = vi.fn(async () => ({
+      comment: 'The discussion of subscriber retention adds useful context.',
+      translationZh: '关于订阅用户留存的讨论补充了有用背景。',
+      language: 'en',
+    }));
     const focusAndFill = vi.fn(async () => ({
       baseline: {
         url: currentAnalysis.requestedUrl,
@@ -310,11 +315,7 @@ describe('PublishingWorkbenchController', () => {
         focusAndFill,
       },
       comments: {
-        generateBilingual: vi.fn(async () => ({
-          comment: 'The discussion of subscriber retention adds useful context.',
-          translationZh: '关于订阅用户留存的讨论补充了有用背景。',
-          language: 'en',
-        })),
+        generateBilingual,
       },
       clock: () => now,
       createId: () => 'current-session',
@@ -326,7 +327,12 @@ describe('PublishingWorkbenchController', () => {
       queueId: '',
       storeRef: null,
     });
-    await controller.generate('current-session');
+    const [generated, duplicate] = await Promise.all([
+      controller.generate('current-session'),
+      controller.generate('current-session'),
+    ]);
+    expect(generateBilingual).toHaveBeenCalledOnce();
+    expect(duplicate).toEqual(generated);
     await controller.fill({
       sessionId: 'current-session',
       reviewedComment:

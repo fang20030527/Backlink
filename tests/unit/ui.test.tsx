@@ -469,7 +469,12 @@ describe('Side Panel V2 workflow', () => {
     const actions = await screen.findByRole('group', { name: '发布快捷操作' });
     fireEvent.click(screen.getByRole('button', { name: '重新生成评论' }));
 
-    const error = await screen.findByRole('alert');
+    await waitFor(() => {
+      expect(api.generatePublishingComment).toHaveBeenCalledWith('session-1');
+    });
+    const error = await screen.findByRole('alert', undefined, {
+      timeout: 3_000,
+    });
     expect(actions).toContainElement(error);
     expect(error).toHaveTextContent('EvoLink API Key 无效或已过期');
   });

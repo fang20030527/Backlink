@@ -17,6 +17,7 @@ function messageFor(reason: unknown): string {
     candidate_permission_missing: '请授权当前目标站点后重试。',
     target_document_changed: '页面内容或表单已变化，请重新提取。',
     profile_changed: '项目资料已变化，请重新选择并生成。',
+    publishing_session_changed: '发布会话已变化，请重新识别页面后再生成。',
     rollback_failed: '填表失败且未完全回滚，请人工检查页面。',
     fill_failed: '填表失败，已回滚全部字段。',
     'Failed to fetch': '无法连接 AI 服务，请检查网络或 Base URL 后重试。',
