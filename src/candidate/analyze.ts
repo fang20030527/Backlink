@@ -1,5 +1,6 @@
-import { normalizeDomain } from '../core/normalize';
+import { randomToken } from '../core/ids';
 import type { SkipReason } from '../core/models';
+import { normalizeDomain } from '../core/normalize';
 import { fieldIsVisible } from './atomic-fill';
 import {
   articleFingerprint,
@@ -20,7 +21,7 @@ const ELEMENT_INSTANCE_TOKENS = new WeakMap<Element, string>();
 function elementInstanceToken(element: Element): string {
   const existing = ELEMENT_INSTANCE_TOKENS.get(element);
   if (existing) return existing;
-  const created = crypto.randomUUID();
+  const created = randomToken();
   ELEMENT_INSTANCE_TOKENS.set(element, created);
   return created;
 }
@@ -323,7 +324,7 @@ export function publishingCandidateProbePolicy(
 export async function analyzeCandidate(
   document: Document,
   policy = defaultCandidateProbePolicy(),
-  pageInstanceToken: string = crypto.randomUUID(),
+  pageInstanceToken: string = randomToken(),
 ): Promise<CandidateAnalysis> {
   const commentForms = findCommentForms(document);
   const formCount = commentForms.length;

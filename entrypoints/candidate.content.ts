@@ -7,7 +7,7 @@ import {
   fillCommentFormForIdentity,
   type CommentFormValues,
 } from '../src/candidate/page-operations';
-import { stableId } from '../src/core/ids';
+import { randomToken, stableId } from '../src/core/ids';
 
 interface SubmissionSignalInput {
   submittedComment: string;
@@ -115,7 +115,7 @@ export default defineContentScript({
       __backlinkCandidatePageInstanceToken?: string;
     };
     const pageInstanceToken = guard.__backlinkCandidatePageInstanceToken
-      ?? crypto.randomUUID();
+      ?? randomToken();
     guard.__backlinkCandidatePageInstanceToken = pageInstanceToken;
     if (guard.__backlinkCandidateListenerInstalled) return;
     guard.__backlinkCandidateListenerInstalled = true;
