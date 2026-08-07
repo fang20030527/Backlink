@@ -42,7 +42,7 @@ interface PublishingWorkbenchControllerOptions {
   sessions: Pick<PublishingSessionStore, 'get' | 'save'>;
   candidate: Pick<
     CandidateTabGateway,
-    'analyze' | 'analyzeExisting' | 'focusAndFill'
+    'analyze' | 'analyzeExisting' | 'inspectBound' | 'focusAndFill'
   >;
   comments: Pick<CommentGenerator, 'generateBilingual'>;
   clock?: () => Date;
@@ -78,6 +78,31 @@ function replaceSession(
   };
 }
 
+function withoutCurrentTabSessions(
+  state: PublishingWorkspaceState,
+): PublishingWorkspaceState {
+  const sessions = state.sessions.filter(
+    ({ sourceMode }) => sourceMode !== 'current_tab',
+  );
+  const activeSessionId = sessions.some(
+    ({ id }) => id === state.activeSessionId,
+  )
+    ? state.activeSessionId
+    : sessions[0]?.id ?? '';
+  return {
+    ...state,
+    activeSessionId,
+    sessions,
+  };
+}
+
+function hasReadablePageContent(analysis: AnalyzedCandidate): boolean {
+  return Boolean(
+    analysis.text.trim()
+    && analysis.pageIdentity.articleFingerprint,
+  );
+}
+
 function requireSession(
   state: PublishingWorkspaceState,
   sessionId: string,
@@ -85,6 +110,23 @@ function requireSession(
   const session = state.sessions.find(({ id }) => id === sessionId);
   if (!session) throw new Error('publishing_session_missing');
   return session;
+}
+
+function assertFillSessionUnchanged(
+  current: PublishingSession,
+  expected: PublishingSession,
+): void {
+  if (
+    !current.generated
+    || current.status !== 'review'
+    || current.reviewedComment !== expected.reviewedComment
+    || current.editedArticleText !== expected.editedArticleText
+    || current.projectId !== expected.projectId
+    || current.profileRevision !== expected.profileRevision
+    || current.embedBodyLink !== expected.embedBodyLink
+  ) {
+    throw new Error('publishing_session_changed');
+  }
 }
 
 export class PublishingWorkbenchController {
@@ -133,13 +175,13 @@ export class PublishingWorkbenchController {
         task.url,
         publishingCandidateProbePolicy(claimedAt.toISOString()),
       );
-      if (!analysis.publishable || !analysis.form) {
+      if (!hasReadablePageContent(analysis)) {
         await resolved.stores.queue.transition(
           task.id,
           'processing',
           'skipped',
           {
-            skipReason: analysis.skipReason || 'unsupported_form',
+            skipReason: 'page_error',
             claimedBy: '',
             leaseUntil: '',
             expectedClaimedBy: this.options.instanceId,
@@ -178,15 +220,17 @@ export class PublishingWorkbenchController {
     tabId: number,
   ): Promise<PublishingWorkbenchSnapshot> {
     if (!Number.isInteger(tabId) || tabId < 0) throw new Error('invalid_tab_id');
+    const cleared = withoutCurrentTabSessions(
+      await this.options.sessions.get(),
+    );
+    await this.options.sessions.save(cleared);
     const { project } = await this.requireActiveContext();
     const extractedAt = this.clock();
     const analysis = await this.options.candidate.analyzeExisting(
       tabId,
       publishingCandidateProbePolicy(extractedAt.toISOString()),
     );
-    if (!analysis.publishable || !analysis.form) {
-      throw new Error(`candidate_not_publishable:${analysis.skipReason}`);
-    }
+    if (!hasReadablePageContent(analysis)) throw new Error('page_content_empty');
     const session = this.createSession({
       sourceMode: 'current_tab',
       queueId: '',
@@ -194,7 +238,18 @@ export class PublishingWorkbenchController {
       project,
       analysis,
     });
-    const state = replaceSession(await this.options.sessions.get(), session);
+    const latest = withoutCurrentTabSessions(
+      await this.options.sessions.get(),
+    );
+    const state = replaceSession(latest, session);
+    await this.options.sessions.save(state);
+    return this.snapshotFor(state);
+  }
+
+  async clearCurrentTabs(): Promise<PublishingWorkbenchSnapshot> {
+    const state = withoutCurrentTabSessions(
+      await this.options.sessions.get(),
+    );
     await this.options.sessions.save(state);
     return this.snapshotFor(state);
   }
@@ -341,23 +396,45 @@ export class PublishingWorkbenchController {
       session.analysis,
     );
     if (!quality.ok) throw new Error(`comment_invalid:${quality.code}`);
-    if (!session.analysis.form) throw new Error('form_changed');
+    const liveAnalysis = await this.options.candidate.inspectBound(
+      session.tabId,
+      session.analysis.pageIdentity,
+    );
+    const analyzed: AnalyzedCandidate = {
+      ...liveAnalysis,
+      tabId: session.tabId,
+      requestedUrl: session.requestedUrl,
+    };
+    const latest = await this.options.sessions.get();
+    const current = requireSession(latest, input.sessionId);
+    assertFillSessionUnchanged(current, session);
+    session = {
+      ...current,
+      analysis: analyzed,
+      errorCode: '',
+      updatedAt: this.clock().toISOString(),
+    };
+    const capabilityState = replaceSession(latest, session);
+    await this.options.sessions.save(capabilityState);
+    if (!analyzed.publishable || !analyzed.form) {
+      throw new Error('form_changed');
+    }
     if (session.queueId) {
       await this.requireQueueTask(session, ['filled']);
     }
-    const linkPlacement = session.analysis.form.selectors.website
+    const linkPlacement = analyzed.form.selectors.website
       ? 'website_field'
       : 'body_link_fallback';
     const values = renderFillValues({
       commentBody: session.reviewedComment,
       profile: project.profile,
-      form: session.analysis.form,
+      form: analyzed.form,
       linkPlacement,
       embedBodyLink: session.embedBodyLink,
     });
     await this.options.candidate.focusAndFill({
       tabId: session.tabId,
-      identity: session.analysis.pageIdentity,
+      identity: analyzed.pageIdentity,
       values,
       submittedComment: values.comment,
       expectedLinkUrl: session.embedBodyLink || values.website
@@ -370,7 +447,7 @@ export class PublishingWorkbenchController {
       errorCode: '',
       updatedAt: this.clock().toISOString(),
     };
-    const next = replaceSession(reviewedState, filled);
+    const next = replaceSession(capabilityState, filled);
     await this.options.sessions.save(next);
     return this.snapshotFor(next);
   }

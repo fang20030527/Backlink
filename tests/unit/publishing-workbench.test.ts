@@ -139,4 +139,25 @@ describe('publishing workbench session', () => {
     )).toThrow('translation_is_review_only');
     expect(canFillPublishingSession(generated)).toBe(true);
   });
+
+  it('keeps a generated no-form session unavailable for autofill', () => {
+    const noForm = {
+      ...session(),
+      analysis: {
+        ...analysis,
+        publishable: false,
+        skipReason: 'no_comment_form' as const,
+        formCount: 0,
+        linkPlacement: '' as const,
+        form: null,
+        pageIdentity: {
+          ...analysis.pageIdentity,
+          formFingerprint: '',
+        },
+      },
+    };
+
+    expect(noForm.generated).not.toBeNull();
+    expect(canFillPublishingSession(noForm)).toBe(false);
+  });
 });

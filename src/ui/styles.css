@@ -495,9 +495,16 @@ button:disabled {
 }
 .subnav button[aria-selected="true"] { border-bottom-color: var(--ink); }
 .page--publishing .page--audit .page-heading { margin-top: 8px; }
-.page--publishing { padding-bottom: 96px; }
+.page--publishing { padding-bottom: 20px; }
 .page--publishing > .masthead { margin-bottom: 14px; }
 .page--publishing > .masthead h1 { font-size: 27px; }
+.publishing-refresh {
+  align-self: center;
+  min-height: 34px;
+  padding: 6px 9px;
+  font-size: 10px;
+  white-space: nowrap;
+}
 .publishing-mode {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -534,6 +541,29 @@ button:disabled {
   margin-bottom: 9px;
 }
 .publishing-card__head h2 { margin: 0; }
+.publishing-card__status {
+  display: grid;
+  justify-items: end;
+  gap: 5px;
+}
+.capability-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 23px;
+  padding: 3px 7px;
+  border: 1px solid var(--ink);
+  font-size: 9px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.capability-badge--available {
+  background: var(--acid);
+  color: var(--ink);
+}
+.capability-badge--unavailable {
+  background: #e8e5da;
+  color: #55534c;
+}
 .publishing-card label {
   display: grid;
   gap: 6px;
@@ -652,19 +682,10 @@ button:disabled {
   font-size: 10px;
 }
 .publishing-actions {
-  position: fixed;
-  right: 0;
-  bottom: 59px;
-  left: 0;
-  z-index: 4;
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 1fr;
   gap: 7px 8px;
-  padding: 8px 16px 6px;
-  border-top: 1px solid var(--ink);
-  background: rgb(248 246 237 / 96%);
-  backdrop-filter: blur(12px);
-  box-shadow: 0 -8px 20px rgb(24 26 23 / 10%);
+  padding: 0;
 }
 .publishing-actions .button {
   min-width: 0;
@@ -687,6 +708,18 @@ button:disabled {
   grid-column: 1 / -1;
   margin: 0;
   text-align: center;
+}
+.publishing-capability-reason {
+  margin: 0;
+  padding: 10px;
+  border-left: 5px solid var(--ember);
+  background: #fff4e8;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.publishing-fill-button {
+  width: 100%;
+  margin-top: 12px;
 }
 .publishing-legacy-reviews {
   margin-top: 18px;

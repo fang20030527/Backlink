@@ -19,6 +19,7 @@ export type SkipReason =
   | 'consent_required'
   | 'comments_closed'
   | 'no_comment_form'
+  | 'cross_origin_iframe'
   | 'no_website_field'
   | 'unsupported_form'
   | 'page_error'

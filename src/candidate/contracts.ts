@@ -38,6 +38,14 @@ export interface CandidatePageIdentity {
   formFingerprint: string;
 }
 
+export interface CandidatePageContent {
+  title: string;
+  text: string;
+  language: string;
+  languageConfidence: number;
+  pageIdentity: CandidatePageIdentity;
+}
+
 export interface CandidateAnalysis {
   publishable: boolean;
   skipReason: SkipReason | '';

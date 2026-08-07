@@ -43,7 +43,7 @@ export async function formFingerprint(
   ]);
 }
 
-export function assertSamePageIdentity(
+export function assertSameArticleIdentity(
   expected: CandidatePageIdentity,
   actual: CandidatePageIdentity,
 ): void {
@@ -53,7 +53,16 @@ export function assertSamePageIdentity(
     && expected.origin === actual.origin
     && expected.pageInstanceToken === actual.pageInstanceToken
     && expected.articleFingerprint === actual.articleFingerprint
-    && expected.formFingerprint === actual.formFingerprint
   );
   if (!same) throw new Error('target_document_changed');
+}
+
+export function assertSamePageIdentity(
+  expected: CandidatePageIdentity,
+  actual: CandidatePageIdentity,
+): void {
+  assertSameArticleIdentity(expected, actual);
+  if (expected.formFingerprint !== actual.formFingerprint) {
+    throw new Error('target_document_changed');
+  }
 }

@@ -5,20 +5,15 @@ export function PublishingCommentCard({
   session,
   reviewedComment,
   onReviewedCommentChange,
-  embedBodyLink,
-  onEmbedBodyLinkChange,
 }: {
   session: PublishingSession;
   reviewedComment: string;
   onReviewedCommentChange(value: string): void;
-  embedBodyLink: boolean;
-  onEmbedBodyLinkChange(value: boolean): void;
 }) {
   const translationStale = Boolean(
     session.generated
     && reviewedComment !== session.generated.comment,
   );
-  const hasWebsite = Boolean(session.analysis.form?.selectors.website);
   const quality = validateReviewedComment(
     reviewedComment,
     session.analysis,
@@ -59,25 +54,6 @@ export function PublishingCommentCard({
       <p className="publishing-note">
         中文译文只读，且永远不会写入目标网页。
       </p>
-      {hasWebsite ? (
-        <p className="link-placement-preview">
-          表单 {session.analysis.formCount} 个 · 链接写入 Website 字段
-        </p>
-      ) : (
-        <>
-          <p className="link-placement-preview">
-            表单 {session.analysis.formCount} 个 · 当前没有 Website 字段
-          </p>
-          <label className="publishing-switch">
-            <input
-              type="checkbox"
-              checked={embedBodyLink}
-              onChange={(event) => onEmbedBodyLinkChange(event.target.checked)}
-            />
-            <span>在正文中加入一个锚链接（默认关闭）</span>
-          </label>
-        </>
-      )}
     </article>
   );
 }

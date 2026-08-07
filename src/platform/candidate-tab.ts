@@ -5,7 +5,11 @@ import type {
   CandidateProbePolicy,
 } from '../candidate/contracts';
 import { publishingCandidateProbePolicy } from '../candidate/analyze';
-import { assertSamePageIdentity, normalizedDocumentUrl } from '../candidate/context-identity';
+import {
+  assertSameArticleIdentity,
+  assertSamePageIdentity,
+  normalizedDocumentUrl,
+} from '../candidate/context-identity';
 import type {
   AtomicFillResult,
   CommentFormValues,
@@ -265,10 +269,7 @@ export class CandidateTabGateway {
     const page = new BoundCandidatePage(tabId);
     const policy = publishingCandidateProbePolicy(new Date().toISOString());
     const analysis = await analyzeCandidatePage(tabId, policy);
-    assertSamePageIdentity(identity, analysis.pageIdentity);
-    if (!analysis.publishable || !analysis.form) {
-      throw new Error('form_changed');
-    }
+    assertSameArticleIdentity(identity, analysis.pageIdentity);
     // Permission and URL are rechecked after page-derived analysis so a
     // revocation or navigation during the async operation fails before any
     // field mutation.
@@ -289,6 +290,10 @@ export class CandidateTabGateway {
       input.tabId,
       input.identity,
     );
+    assertSamePageIdentity(input.identity, inspected.analysis.pageIdentity);
+    if (!inspected.analysis.publishable || !inspected.analysis.form) {
+      throw new Error('form_changed');
+    }
     const signalInput = {
       submittedComment: input.submittedComment,
       expectedLinkUrl: input.expectedLinkUrl,

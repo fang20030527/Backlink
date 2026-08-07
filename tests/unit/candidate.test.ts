@@ -24,6 +24,59 @@ const policy: CandidateProbePolicy = {
 };
 
 describe('candidate filtering', () => {
+  it.each([
+    [
+      'no comment form',
+      '<article><h1>Readable article</h1><p>Useful context without a form.</p></article>',
+      'no_comment_form',
+    ],
+    [
+      'closed comments',
+      '<article><h1>Closed article</h1><p>Useful context remains readable.</p></article><p class="comments-closed">Comments are closed.</p>',
+      'comments_closed',
+    ],
+    [
+      'login wall',
+      '<article><h1>Login article</h1><p>Useful context remains readable.</p></article><p class="must-log-in">You must log in to post a comment.</p>',
+      'login_required',
+    ],
+    [
+      'unsupported fields',
+      '<article><h1>Unsupported form article</h1><p>Useful context remains readable.</p></article><form><textarea name="comment"></textarea></form>',
+      'unsupported_form',
+    ],
+    [
+      'cross-origin iframe form',
+      '<article><h1>Iframe article</h1><p>Useful context remains readable.</p></article><iframe src="https://comments.example/embed"></iframe>',
+      'cross_origin_iframe',
+    ],
+  ])('keeps page content available for publishing with %s', async (
+    _label,
+    html,
+    skipReason,
+  ) => {
+    const result = await analyzeCandidate(
+      parse(html),
+      publishingCandidateProbePolicy(policy.now),
+      'publishing-token',
+    );
+
+    expect(result).toMatchObject({
+      publishable: false,
+      skipReason,
+      language: 'und',
+      pageIdentity: {
+        finalUrl: 'https://blog.example/article/',
+        origin: 'https://blog.example',
+        pageInstanceToken: 'publishing-token',
+      },
+    });
+    expect(result.title).not.toBe('');
+    expect(result.text).toContain('Useful context');
+    expect(result.pageIdentity.articleFingerprint).toHaveLength(64);
+    expect(result.pageIdentity.formFingerprint).toBe('');
+  });
+
   it('keeps Turnstile and zero comments as publishing warnings without weakening collection', async () => {
     const html = `
       <html lang="en"><body>
@@ -237,6 +290,28 @@ describe('WordPress candidate analysis', () => {
     expect(result.text).toContain('A precise body paragraph about tile planning.');
     expect(result.text).not.toContain('Third-party comment text.');
     expect(result.text).not.toContain('Draft field text.');
+  });
+
+  it('uses a cleaned body fallback without navigation, footer, comments, or form text', async () => {
+    const result = await analyzeCandidate(parse(`
+      <html><head><title>Body fallback title</title></head><body>
+        <header>Global header text</header>
+        <nav>Navigation text</nav>
+        <section>
+          <h1>Body fallback heading</h1>
+          <p>Useful context from a page without article or main.</p>
+        </section>
+        <div id="comments">Comment list text</div>
+        <form><textarea name="comment">Form draft text</textarea></form>
+        <footer>Global footer text</footer>
+      </body></html>
+    `), publishingCandidateProbePolicy(policy.now), 'publishing-token');
+
+    expect(result.title).toBe('Body fallback heading');
+    expect(result.text).toContain('Useful context from a page');
+    expect(result.text).not.toMatch(
+      /Global header|Navigation|Comment list|Form draft|Global footer/,
+    );
   });
 
   it('fills mapped fields and dispatches input events without submitting', async () => {

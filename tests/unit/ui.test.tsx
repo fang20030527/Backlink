@@ -422,19 +422,23 @@ describe('Side Panel V2 workflow', () => {
     const api = await renderApp();
     fireEvent.click(screen.getByRole('button', { name: '发布' }));
 
-    await waitFor(() => expect(api.extractCurrentPublishingTab).toHaveBeenCalled());
+    await waitFor(() => expect(api.getPublishingWorkbench).toHaveBeenCalled());
+    expect(api.extractCurrentPublishingTab).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: '当前页面' }))
       .toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: '采集队列' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '↻ 刷新当前网站' }));
+    await waitFor(() => expect(api.extractCurrentPublishingTab).toHaveBeenCalled());
     await waitFor(() => expect(screen.getByLabelText('页面正文')).toHaveValue(
       currentTabWorkbench.active?.editedArticleText,
     ));
+    expect(screen.getByText('页面内容已识别')).toBeInTheDocument();
     expect(screen.getByText('CAPTCHA / Turnstile')).toBeInTheDocument();
     expect(screen.getByText('当前页面显示 0 条评论')).toBeInTheDocument();
     expect(screen.getByLabelText('中文译文')).toHaveAttribute('readonly');
     expect(screen.getByText('表单 1 个 · 链接写入 Website 字段')).toBeInTheDocument();
-    expect(screen.getByText('已识别 1 个表单 · 只填入，不提交')).toBeInTheDocument();
-    expect(screen.getByRole('group', { name: '发布快捷操作' }))
+    expect(screen.getByText('自动填充可用')).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: '评论生成操作' }))
       .toBeInTheDocument();
     expect(screen.getByRole('button', { name: '重新生成评论' }))
       .toBeInTheDocument();
@@ -459,8 +463,131 @@ describe('Side Panel V2 workflow', () => {
     expect(screen.getByText('生成时译文，原评论已编辑')).toBeInTheDocument();
   });
 
+  it('keeps generation available while explaining that a missing form cannot be autofilled', async () => {
+    const noFormWorkbench: PublishingWorkbenchSnapshot = {
+      ...currentTabWorkbench,
+      active: {
+        ...currentTabWorkbench.active!,
+        analysis: {
+          ...currentTabWorkbench.active!.analysis,
+          publishable: false,
+          skipReason: 'no_comment_form',
+          formCount: 0,
+          linkPlacement: '',
+          form: null,
+          pageIdentity: {
+            ...currentTabWorkbench.active!.analysis.pageIdentity,
+            formFingerprint: '',
+          },
+        },
+      },
+    };
+    const api = fakeApi();
+    api.getPublishingWorkbench = vi.fn().mockResolvedValue(noFormWorkbench);
+    render(
+      <PublishingPage
+        api={api}
+        snapshot={overview}
+        onChanged={vi.fn().mockResolvedValue(undefined)}
+      />,
+    );
+
+    expect(await screen.findByText('页面内容已识别')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByLabelText('页面正文')).toHaveValue(
+      noFormWorkbench.active?.editedArticleText,
+    ));
+    expect(screen.getByRole('button', { name: '重新生成评论' })).toBeEnabled();
+    expect(screen.getByText('自动填充暂不可用')).toBeInTheDocument();
+    expect(screen.getByText(
+      '未检测到评论表单；评论仍可生成并人工使用。',
+    )).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '自动填充' })).toBeDisabled();
+    expect(document.body.textContent).not.toContain('candidate_not_publishable');
+  });
+
+  it('shows the latest form capability after fill re-detection fails', async () => {
+    const noFormWorkbench: PublishingWorkbenchSnapshot = {
+      ...currentTabWorkbench,
+      active: {
+        ...currentTabWorkbench.active!,
+        analysis: {
+          ...currentTabWorkbench.active!.analysis,
+          publishable: false,
+          skipReason: 'no_comment_form',
+          formCount: 0,
+          linkPlacement: '',
+          form: null,
+          pageIdentity: {
+            ...currentTabWorkbench.active!.analysis.pageIdentity,
+            formFingerprint: '',
+          },
+        },
+      },
+    };
+    const api = fakeApi();
+    api.getPublishingWorkbench = vi.fn()
+      .mockResolvedValueOnce(currentTabWorkbench)
+      .mockResolvedValue(noFormWorkbench);
+    api.fillPublishingSession = vi.fn()
+      .mockRejectedValue(new Error('form_changed'));
+    render(
+      <PublishingPage
+        api={api}
+        snapshot={overview}
+        onChanged={vi.fn().mockResolvedValue(undefined)}
+      />,
+    );
+
+    const fill = await screen.findByRole('button', { name: '自动填充' });
+    await waitFor(() => expect(fill).toBeEnabled());
+    fireEvent.click(fill);
+
+    expect(await screen.findByText('自动填充暂不可用'))
+      .toBeInTheDocument();
+    expect(screen.getByText(
+      '未检测到评论表单；评论仍可生成并人工使用。',
+    )).toBeInTheDocument();
+    expect(api.getPublishingWorkbench).toHaveBeenCalledTimes(2);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '评论表单当前不可用；已保留评论供人工使用。',
+    );
+  });
+
+  it('clears the previous website immediately while a manual refresh is pending', async () => {
+    let finishRefresh:
+      ((value: PublishingWorkbenchSnapshot) => void) | undefined;
+    const pendingRefresh = new Promise<PublishingWorkbenchSnapshot>(
+      (resolve) => {
+        finishRefresh = resolve;
+      },
+    );
+    const api = fakeApi();
+    api.getPublishingWorkbench = vi.fn().mockResolvedValue(currentTabWorkbench);
+    api.extractCurrentPublishingTab = vi.fn().mockReturnValue(pendingRefresh);
+    render(
+      <PublishingPage
+        api={api}
+        snapshot={overview}
+        onChanged={vi.fn().mockResolvedValue(undefined)}
+      />,
+    );
+
+    expect(await screen.findByText('Planning Better Puzzle Moves'))
+      .toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '↻ 刷新当前网站' }));
+
+    expect(screen.queryByText('Planning Better Puzzle Moves'))
+      .not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '正在刷新…' })).toBeDisabled();
+    finishRefresh?.(currentTabWorkbench);
+    await waitFor(() => expect(
+      screen.getByRole('button', { name: '↻ 刷新当前网站' }),
+    ).toBeEnabled());
+  });
+
   it('shows AI generation failures beside the publishing actions', async () => {
     const api = fakeApi();
+    api.getPublishingWorkbench = vi.fn().mockResolvedValue(currentTabWorkbench);
     api.generatePublishingComment = vi.fn().mockRejectedValue(
       new Error('EvoLink API Key 无效或已过期'),
     );
@@ -468,12 +595,11 @@ describe('Side Panel V2 workflow', () => {
       <PublishingPage
         api={api}
         snapshot={overview}
-        entryRequest={Promise.resolve(currentTabWorkbench)}
         onChanged={vi.fn().mockResolvedValue(undefined)}
       />,
     );
 
-    const actions = await screen.findByRole('group', { name: '发布快捷操作' });
+    const actions = await screen.findByRole('group', { name: '评论生成操作' });
     const generate = screen.getByRole('button', { name: '重新生成评论' });
     await waitFor(() => expect(generate).toBeEnabled());
     fireEvent.click(generate);

@@ -9,6 +9,7 @@ import {
 } from './context-identity';
 import type {
   CandidateAnalysis,
+  CandidatePageContent,
   CandidateProbePolicy,
   CandidateWarning,
   FillFormMap,
@@ -30,20 +31,8 @@ function cleanText(value: string | null | undefined): string {
   return (value ?? '').replace(/\s+/gu, ' ').trim();
 }
 
-function emptyIdentity(document: Document, token: string) {
-  const finalUrl = normalizedDocumentUrl(document.location?.href ?? document.baseURI);
-  return {
-    finalUrl,
-    origin: new URL(finalUrl).origin,
-    pageInstanceToken: token,
-    articleFingerprint: '',
-    formFingerprint: '',
-  };
-}
-
 async function skipped(
-  document: Document,
-  token: string,
+  content: CandidatePageContent,
   skipReason: SkipReason,
   details: {
     warnings?: CandidateWarning[];
@@ -53,10 +42,10 @@ async function skipped(
   return {
     publishable: false,
     skipReason,
-    title: '',
-    text: '',
-    language: 'und',
-    languageConfidence: 0,
+    title: content.title,
+    text: content.text,
+    language: content.language,
+    languageConfidence: content.languageConfidence,
     existingComments: [],
     discoveredDomains: [],
     latestCommentAt: '',
@@ -64,7 +53,7 @@ async function skipped(
     formCount: details.formCount ?? 0,
     linkPlacement: '',
     form: null,
-    pageIdentity: emptyIdentity(document, token),
+    pageIdentity: content.pageIdentity,
   };
 }
 
@@ -89,6 +78,28 @@ function findCommentForms(document: Document): HTMLFormElement[] {
     .filter((form) => form.querySelector(
       'textarea[name="comment"], textarea[id*="comment" i]',
     ));
+}
+
+function hasCrossOriginCommentFrame(document: Document): boolean {
+  let pageOrigin = '';
+  try {
+    pageOrigin = new URL(
+      document.location?.href ?? document.baseURI,
+    ).origin;
+  } catch {
+    return false;
+  }
+  return [...document.querySelectorAll<HTMLIFrameElement>('iframe[src]')]
+    .some((frame) => {
+      if (!/comment|disqus|blogger/iu.test(
+        `${frame.src} ${frame.id} ${frame.className} ${frame.title}`,
+      )) return false;
+      try {
+        return new URL(frame.src, document.baseURI).origin !== pageOrigin;
+      } catch {
+        return false;
+      }
+    });
 }
 
 function mapCommentForm(
@@ -181,19 +192,32 @@ function mappedFormInstanceIdentity(
 function articleContext(
   document: Document,
 ): { title: string; text: string } {
-  const root = document.querySelector('article, main') ?? document.body;
+  const root = document.querySelector('article')
+    ?? document.querySelector('main')
+    ?? document.body;
+  let hostname = '';
+  try {
+    hostname = new URL(
+      document.location?.href ?? document.baseURI,
+    ).hostname;
+  } catch {
+    hostname = '';
+  }
   const title = cleanText(
     root?.querySelector('h1')?.textContent
     ?? document.querySelector('h1')?.textContent
     ?? document.querySelector<HTMLMetaElement>('meta[property="og:title"]')?.content
     ?? document.title,
-  );
+  ) || hostname;
   if (!root) return { title, text: '' };
   const clone = root.cloneNode(true) as Element;
   clone.querySelectorAll(
-    'script, style, noscript, template, form, nav, aside, footer, '
+    'script, style, noscript, template, form, header, nav, aside, footer, '
+    + '[role="navigation"], '
     + '#comments, .comments, .comment-list, .comment-respond, '
-    + '.comment, [itemprop="comment"]',
+    + '.comment, [itemprop="comment"], .comments-closed, .must-log-in, '
+    + '.comment-login-required, [data-comments-closed="true"], '
+    + '[data-comment-login-required="true"]',
   ).forEach((element) => element.remove());
   const description = cleanText(
     document.querySelector<HTMLMetaElement>('meta[name="description"]')?.content
@@ -201,6 +225,34 @@ function articleContext(
   );
   const text = cleanText(clone.textContent) || description;
   return { title, text: text.slice(0, 4_000) };
+}
+
+export async function extractPageContent(
+  document: Document,
+  pageInstanceToken: string = randomToken(),
+): Promise<CandidatePageContent> {
+  const { title, text } = articleContext(document);
+  const language = detectedLanguage(document);
+  const finalUrl = normalizedDocumentUrl(
+    document.location?.href ?? document.baseURI,
+  );
+  return {
+    title,
+    text,
+    language: language.language,
+    languageConfidence: language.confidence,
+    pageIdentity: {
+      finalUrl,
+      origin: new URL(finalUrl).origin,
+      pageInstanceToken,
+      articleFingerprint: await articleFingerprint({
+        title,
+        text,
+        language: language.language,
+      }),
+      formFingerprint: '',
+    },
+  };
 }
 
 function hasBlockingLoginRequirement(
@@ -326,17 +378,17 @@ export async function analyzeCandidate(
   policy = defaultCandidateProbePolicy(),
   pageInstanceToken: string = randomToken(),
 ): Promise<CandidateAnalysis> {
+  const content = await extractPageContent(document, pageInstanceToken);
   const commentForms = findCommentForms(document);
   const formCount = commentForms.length;
   const captcha = hasCaptcha(document);
   if (captcha && policy.blockCaptcha !== false) {
-    return skipped(document, pageInstanceToken, 'captcha', { formCount });
+    return skipped(content, 'captcha', { formCount });
   }
   const warnings: CandidateWarning[] = captcha ? ['captcha'] : [];
   if (hasConsentGate(document)) {
     return skipped(
-      document,
-      pageInstanceToken,
+      content,
       'consent_required',
       { warnings, formCount },
     );
@@ -346,8 +398,7 @@ export async function analyzeCandidate(
     || /comments? (?:are|is) closed/i.test(document.body?.textContent ?? '')
   ) {
     return skipped(
-      document,
-      pageInstanceToken,
+      content,
       'comments_closed',
       { warnings, formCount },
     );
@@ -356,24 +407,23 @@ export async function analyzeCandidate(
   const form = commentForms[0] ?? null;
   if (hasBlockingLoginRequirement(document, form)) {
     return skipped(
-      document,
-      pageInstanceToken,
+      content,
       'login_required',
       { warnings, formCount },
     );
   }
   if (!form) {
     return skipped(
-      document,
-      pageInstanceToken,
-      'no_comment_form',
+      content,
+      hasCrossOriginCommentFrame(document)
+        ? 'cross_origin_iframe'
+        : 'no_comment_form',
       { warnings, formCount },
     );
   }
   if (formCount > 1 && policy.blockAmbiguousForms === true) {
     return skipped(
-      document,
-      pageInstanceToken,
+      content,
       'unsupported_form',
       { warnings, formCount },
     );
@@ -382,8 +432,7 @@ export async function analyzeCandidate(
   const formMap = mapCommentForm(document, form);
   if (!formMap || !mappedFormIsEditable(document, form, formMap)) {
     return skipped(
-      document,
-      pageInstanceToken,
+      content,
       'unsupported_form',
       { warnings, formCount },
     );
@@ -392,8 +441,7 @@ export async function analyzeCandidate(
   if (!hasWebsite) {
     if (!policy.allowBodyLinkFallback || formMap.adapter !== 'wordpress') {
       return skipped(
-        document,
-        pageInstanceToken,
+        content,
         'no_website_field',
         { warnings, formCount },
       );
@@ -410,8 +458,7 @@ export async function analyzeCandidate(
   if (activitySkip) {
     if (policy.requireRecentComment) {
       return skipped(
-        document,
-        pageInstanceToken,
+        content,
         activitySkip,
         { warnings, formCount },
       );
@@ -419,16 +466,13 @@ export async function analyzeCandidate(
     warnings.push(activitySkip as CandidateWarning);
   }
 
-  const { title, text } = articleContext(document);
-  const language = detectedLanguage(document);
-  const finalUrl = normalizedDocumentUrl(document.location?.href ?? document.baseURI);
   return {
     publishable: true,
     skipReason: '',
-    title,
-    text,
-    language: language.language,
-    languageConfidence: language.confidence,
+    title: content.title,
+    text: content.text,
+    language: content.language,
+    languageConfidence: content.languageConfidence,
     existingComments,
     discoveredDomains: extractDiscoveredDomains(document),
     latestCommentAt,
@@ -437,14 +481,7 @@ export async function analyzeCandidate(
     linkPlacement: hasWebsite ? 'website_field' : 'body_link_fallback',
     form: formMap,
     pageIdentity: {
-      finalUrl,
-      origin: new URL(finalUrl).origin,
-      pageInstanceToken,
-      articleFingerprint: await articleFingerprint({
-        title,
-        text,
-        language: language.language,
-      }),
+      ...content.pageIdentity,
       formFingerprint: await formFingerprint(
         formMap,
         mappedFormInstanceIdentity(document, form, formMap),

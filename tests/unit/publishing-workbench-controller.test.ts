@@ -130,6 +130,171 @@ function queueStore(): QueueStore {
 }
 
 describe('PublishingWorkbenchController', () => {
+  it('replaces stale current-tab state and generates from a readable page without a form', async () => {
+    const noFormAnalysis: AnalyzedCandidate = {
+      ...analysis,
+      publishable: false,
+      skipReason: 'no_comment_form',
+      formCount: 0,
+      linkPlacement: '',
+      form: null,
+      pageIdentity: {
+        ...analysis.pageIdentity,
+        formFingerprint: '',
+      },
+      tabId: 77,
+      requestedUrl: 'https://current.example/readable/',
+    };
+    let state: PublishingWorkspaceState = {
+      schemaVersion: 1,
+      activeSessionId: 'stale-current',
+      sessions: [
+        {
+          schemaVersion: 1,
+          id: 'stale-current',
+          sourceMode: 'current_tab',
+          queueId: '',
+          storeRef: null,
+          projectId: project.profile.id,
+          profileRevision: project.profile.profileRevision,
+          tabId: 66,
+          requestedUrl: analysis.requestedUrl,
+          analysis,
+          editedArticleText: analysis.text,
+          generated: {
+            comment: 'Old generated comment that belongs to another website.',
+            translationZh: '属于另一个网站的旧评论。',
+            language: 'en',
+          },
+          reviewedComment: 'Old generated comment that belongs to another website.',
+          embedBodyLink: true,
+          status: 'review',
+          errorCode: '',
+          updatedAt: now.toISOString(),
+        },
+        {
+          schemaVersion: 1,
+          id: 'queue-session',
+          sourceMode: 'queue',
+          queueId: row.id,
+          storeRef: { mode: 'local' },
+          projectId: project.profile.id,
+          profileRevision: project.profile.profileRevision,
+          tabId: analysis.tabId,
+          requestedUrl: analysis.requestedUrl,
+          analysis,
+          editedArticleText: analysis.text,
+          generated: null,
+          reviewedComment: '',
+          embedBodyLink: false,
+          status: 'extracted',
+          errorCode: '',
+          updatedAt: now.toISOString(),
+        },
+      ],
+    };
+    const analyzeExisting = vi.fn()
+      .mockImplementationOnce(async () => {
+        state = {
+          ...state,
+          sessions: state.sessions.map((session) => (
+            session.id === 'queue-session'
+              ? {
+                  ...session,
+                  editedArticleText: 'Concurrent queue edit.',
+                  updatedAt: '2026-08-02T12:00:01.000Z',
+                }
+              : session
+          )),
+        };
+        return noFormAnalysis;
+      })
+      .mockRejectedValueOnce(new Error('target_document_unavailable'));
+    const generateBilingual = vi.fn(async () => ({
+      comment: 'A useful response based only on the readable article content.',
+      translationZh: '一条只基于可读文章正文生成的有用回复。',
+      language: 'en',
+    }));
+    const inspectBound = vi.fn(async () => noFormAnalysis);
+    const focusAndFill = vi.fn();
+    const controller = new PublishingWorkbenchController({
+      instanceId: 'installation-1',
+      settings: {
+        getAppSettings: vi.fn(async () => appSettings),
+        getProjectRecord: vi.fn(async () => project),
+      },
+      stores: { forSettings: vi.fn(), forRef: vi.fn() },
+      sessions: {
+        get: vi.fn(async () => structuredClone(state)),
+        save: vi.fn(async (next) => {
+          state = structuredClone(next);
+        }),
+      },
+      candidate: {
+        analyze: vi.fn(),
+        analyzeExisting,
+        inspectBound,
+        focusAndFill,
+      },
+      comments: { generateBilingual },
+      clock: () => now,
+      createId: () => 'fresh-current',
+    });
+
+    const refreshed = await controller.extractCurrentTab(77);
+    expect(refreshed.active).toMatchObject({
+      id: 'fresh-current',
+      sourceMode: 'current_tab',
+      analysis: {
+        publishable: false,
+        skipReason: 'no_comment_form',
+        form: null,
+      },
+      generated: null,
+      reviewedComment: '',
+      embedBodyLink: false,
+      status: 'extracted',
+    });
+    expect(state.sessions.map(({ id }) => id)).toEqual([
+      'fresh-current',
+      'queue-session',
+    ]);
+    expect(state.sessions.find(({ id }) => id === 'queue-session'))
+      .toMatchObject({
+        editedArticleText: 'Concurrent queue edit.',
+        updatedAt: '2026-08-02T12:00:01.000Z',
+      });
+
+    const generated = await controller.generate('fresh-current');
+    expect(generated.active?.generated?.comment).toContain('readable article');
+    expect(generateBilingual).toHaveBeenCalledOnce();
+
+    await expect(controller.fill({
+      sessionId: 'fresh-current',
+      reviewedComment:
+        'A useful response based only on the readable article content.',
+    })).rejects.toThrow('form_changed');
+    expect(inspectBound).toHaveBeenCalledWith(
+      77,
+      noFormAnalysis.pageIdentity,
+    );
+    expect(focusAndFill).not.toHaveBeenCalled();
+    expect(state.sessions.find(({ id }) => id === 'fresh-current'))
+      .toMatchObject({
+        status: 'review',
+        generated: {
+          comment:
+            'A useful response based only on the readable article content.',
+        },
+        analysis: { form: null, skipReason: 'no_comment_form' },
+      });
+
+    await expect(controller.extractCurrentTab(88))
+      .rejects.toThrow('target_document_unavailable');
+    expect(state.sessions.map(({ id }) => id)).toEqual(['queue-session']);
+    expect(state.activeSessionId).toBe('queue-session');
+  });
+
   it('takes one warned queue page through bilingual review and atomic fill without submission', async () => {
     const queue = queueStore();
     const resolved: ResolvedWorkflowStores = {
@@ -203,6 +368,7 @@ describe('PublishingWorkbenchController', () => {
           return analysis;
         }),
         analyzeExisting: vi.fn(),
+        inspectBound: vi.fn(async () => analysis),
         focusAndFill,
       },
       comments: { generateBilingual },
@@ -296,6 +462,24 @@ describe('PublishingWorkbenchController', () => {
       },
       liveAnalysis: currentAnalysis,
     }));
+    const liveAnalysis: AnalyzedCandidate = {
+      ...currentAnalysis,
+      publishable: true,
+      skipReason: '',
+      linkPlacement: 'website_field',
+      form: {
+        ...currentAnalysis.form!,
+        selectors: {
+          ...currentAnalysis.form!.selectors,
+          website: '#live-website',
+        },
+      },
+      pageIdentity: {
+        ...currentAnalysis.pageIdentity,
+        formFingerprint: 'live-form-fingerprint',
+      },
+    };
+    const inspectBound = vi.fn(async () => liveAnalysis);
     const controller = new PublishingWorkbenchController({
       instanceId: 'installation-1',
       settings: {
@@ -312,6 +496,7 @@ describe('PublishingWorkbenchController', () => {
       candidate: {
         analyze: vi.fn(),
         analyzeExisting,
+        inspectBound,
         focusAndFill,
       },
       comments: {
@@ -333,6 +518,22 @@ describe('PublishingWorkbenchController', () => {
     ]);
     expect(generateBilingual).toHaveBeenCalledOnce();
     expect(duplicate).toEqual(generated);
+    inspectBound.mockImplementationOnce(async () => {
+      state = {
+        ...state,
+        sessions: [
+          ...state.sessions,
+          {
+            ...state.sessions[0]!,
+            id: 'concurrent-session',
+            sourceMode: 'queue',
+            queueId: row.id,
+            storeRef: { mode: 'local' },
+          },
+        ],
+      };
+      return liveAnalysis;
+    });
     await controller.fill({
       sessionId: 'current-session',
       reviewedComment:
@@ -342,14 +543,21 @@ describe('PublishingWorkbenchController', () => {
     expect(analyzeExisting).toHaveBeenCalledWith(77, expect.objectContaining({
       blockCaptcha: false,
     }));
+    expect(inspectBound).toHaveBeenCalledWith(
+      77,
+      currentAnalysis.pageIdentity,
+    );
     expect(focusAndFill).toHaveBeenCalledWith(expect.objectContaining({
+      identity: liveAnalysis.pageIdentity,
       values: expect.objectContaining({
-        website: '',
+        website: project.profile.url,
         comment:
           'The discussion of subscriber retention adds useful context for this report.',
       }),
-      expectedLinkUrl: '',
+      expectedLinkUrl: project.profile.url,
     }));
+    expect(state.sessions.some(({ id }) => id === 'concurrent-session'))
+      .toBe(true);
     expect(forSettings).not.toHaveBeenCalled();
     expect(forRef).not.toHaveBeenCalled();
   });

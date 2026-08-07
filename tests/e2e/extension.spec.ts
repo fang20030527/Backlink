@@ -91,6 +91,18 @@ function controlledCandidateHtml(
   caseName: string,
   actionUrl = `${origin}/submit/${caseName}`,
 ): string {
+  if (caseName === 'no-form') {
+    return `<!doctype html>
+      <html lang="en">
+        <head><meta charset="utf-8"><title>Readable article without a form</title></head>
+        <body>
+          <article>
+            <h1>Readable article without a form</h1>
+            <p>A deterministic article about preserving future choices even when no comment form is available.</p>
+          </article>
+        </body>
+      </html>`;
+  }
   if (caseName === 'login') {
     return `<!doctype html><html lang="en"><body>
       <p class="must-log-in">You must log in to post a comment.</p>
@@ -210,7 +222,7 @@ async function startFixtureServer(): Promise<FixtureServer> {
         return;
       }
       const controlledCandidate = url.pathname.match(
-        /^\/candidate\/(manual|published|unrelated-login|login|captcha|closed|redirect-origin)$/,
+        /^\/candidate\/(manual|published|unrelated-login|login|captcha|closed|no-form|redirect-origin)$/,
       );
       if (request.method === 'GET' && controlledCandidate) {
         const caseName = controlledCandidate[1]!;
@@ -719,6 +731,7 @@ test('fills a warned Turnstile zero-comments page from current-tab mode without 
       });
     }, candidateTabId!);
     await panel.getByRole('button', { name: '发布', exact: true }).click();
+    await panel.getByRole('button', { name: '↻ 刷新当前网站' }).click();
 
     await expect(panel.getByText('CAPTCHA / Turnstile')).toBeVisible();
     await expect(panel.getByText('当前页面显示 0 条评论')).toBeVisible();
@@ -737,6 +750,124 @@ test('fills a warned Turnstile zero-comments page from current-tab mode without 
       'https://brand.example/',
     );
     await expect(candidate.locator('#comment')).toHaveValue(reviewed);
+    expectNoCommentPost(fixtureServer);
+  } finally {
+    await context.close();
+    await fixtureServer.close();
+  }
+});
+
+test('decoupled current-page publishing generates without a form and clears state before switching sites', async () => {
+  test.setTimeout(60_000);
+  const fixtureServer = await startFixtureServer();
+  const { context, extensionId, worker } = await launchExtension();
+  try {
+    await configureControlledLocalMode(worker, {
+      projects: [v2Project(fixtureServer.origin)],
+      activeProjectId: 'project-controlled',
+      rows: [],
+      aiBaseUrl: `${fixtureServer.origin}/ai/v1`,
+    });
+    const candidate = await context.newPage();
+    await candidate.goto(`${fixtureServer.origin}/candidate/no-form`);
+    const candidateTabId = await worker.evaluate(async () => (
+      await chrome.tabs.query({ url: 'http://127.0.0.1/*' })
+    ).find((tab) => tab.url?.includes('/candidate/no-form'))?.id, undefined);
+    expect(candidateTabId).toBeDefined();
+
+    const panel = await context.newPage();
+    await panel.goto(`chrome-extension://${extensionId}/sidepanel.html`);
+    await panel.evaluate((tabId) => {
+      Object.defineProperty(chrome.tabs, 'query', {
+        configurable: true,
+        value: async () => [await chrome.tabs.get(tabId)],
+      });
+    }, candidateTabId!);
+    await panel.getByRole('button', { name: '发布', exact: true }).click();
+    expect(await panel.getByLabel('页面正文').count()).toBe(0);
+    await panel.getByRole('button', { name: '↻ 刷新当前网站' }).click();
+
+    await expect(panel.getByText('Readable article without a form', {
+      exact: true,
+    }))
+      .toBeVisible();
+    await expect(panel.getByLabel('页面正文'))
+      .toHaveValue(/preserving future choices/);
+    await expect(panel.getByText('自动填充暂不可用')).toBeVisible();
+    await expect(panel.getByText(
+      '未检测到评论表单；评论仍可生成并人工使用。',
+    )).toBeVisible();
+    await expect(panel.getByRole('button', { name: '自动填充' }))
+      .toBeDisabled();
+    await panel.getByRole('button', { name: '生成评论' }).click();
+    await expect(panel.getByLabel('中文译文')).toHaveValue(/保留未来/);
+    const previousComment = await panel.getByLabel('原语言评论').inputValue();
+    expect(previousComment).not.toBe('');
+    expectNoCommentPost(fixtureServer);
+
+    await candidate.goto(`${fixtureServer.origin}/candidate/manual`);
+    await panel.getByRole('button', { name: '↻ 刷新当前网站' }).click();
+    await expect(panel.getByLabel('原语言评论')).toHaveValue('');
+    await expect(panel.getByText('Controlled manual candidate', {
+      exact: true,
+    })).toBeVisible();
+    await expect(panel.getByText('自动填充可用')).toBeVisible();
+
+    await panel.getByRole('button', { name: '生成评论' }).click();
+    await expect(panel.getByLabel('中文译文')).toHaveValue(/保留未来/);
+    const reviewed =
+      'The discussion of preserving future choices makes the puzzle trade-off concrete.';
+    await panel.getByLabel('原语言评论').fill(reviewed);
+    await panel.getByRole('button', { name: '自动填充' }).click();
+    await expect(candidate.locator('#author')).toHaveValue('Test Brand');
+    await expect(candidate.locator('#email')).toHaveValue(
+      'tester@example.invalid',
+    );
+    await expect(candidate.locator('#url')).toHaveValue(
+      'https://brand.example/',
+    );
+    await expect(candidate.locator('#comment')).toHaveValue(reviewed);
+    expectNoCommentPost(fixtureServer);
+  } finally {
+    await context.close();
+    await fixtureServer.close();
+  }
+});
+
+test('keeps a readable no-form queue target available for generation', async () => {
+  test.setTimeout(40_000);
+  const fixtureServer = await startFixtureServer();
+  const { context, extensionId, worker } = await launchExtension();
+  try {
+    await configureControlledLocalMode(worker, {
+      projects: [v2Project(fixtureServer.origin)],
+      activeProjectId: 'project-controlled',
+      rows: [controlledQueueRow(fixtureServer.origin, 'no-form')],
+      aiBaseUrl: `${fixtureServer.origin}/ai/v1`,
+    });
+    const panel = await context.newPage();
+    await panel.goto(`chrome-extension://${extensionId}/sidepanel.html`);
+
+    const extracted = await uiAction<PublishingWorkbenchSnapshot>(
+      panel,
+      'prepareNextPublishingQueue',
+    );
+    expect(extracted.active).toMatchObject({
+      sourceMode: 'queue',
+      analysis: {
+        title: 'Readable article without a form',
+        publishable: false,
+        skipReason: 'no_comment_form',
+        form: null,
+      },
+    });
+    const generated = await uiAction<PublishingWorkbenchSnapshot>(
+      panel,
+      'generatePublishingComment',
+      { sessionId: extracted.active!.id },
+    );
+    expect(generated.active?.generated?.translationZh).toContain('保留未来');
+    await waitForQueueStatus(panel, 'queue-no-form', 'filled');
     expectNoCommentPost(fixtureServer);
   } finally {
     await context.close();
@@ -859,8 +990,6 @@ const staleMutations: Array<{ name: string; mutation: StaleMutation }> = [
   { name: 'query change', mutation: 'query' },
   { name: 'path change', mutation: 'path' },
   { name: 'article fingerprint change', mutation: 'article' },
-  { name: 'form instance replacement', mutation: 'form' },
-  { name: 'mapped field instance replacement', mutation: 'field' },
   { name: 'Origin change', mutation: 'origin' },
 ];
 
@@ -918,6 +1047,63 @@ for (const { name, mutation } of staleMutations) {
       await expect(candidate.locator('#comment')).toHaveValue('');
       expect((await publishingWorkbench(panel)).active?.id).toBe(session.id);
       await waitForQueueStatus(panel, 'queue-manual', 'filled');
+      expectNoCommentPost(fixtureServer);
+    } finally {
+      await context.close();
+      await fixtureServer.close();
+    }
+  });
+}
+
+for (const { name, mutation } of [
+  { name: 'form instance replacement', mutation: 'form' as const },
+  { name: 'mapped field instance replacement', mutation: 'field' as const },
+]) {
+  test(`re-detects a safe ${name} before fill without submitting`, async () => {
+    test.setTimeout(60_000);
+    const fixtureServer = await startFixtureServer();
+    const { context, extensionId, worker } = await launchExtension();
+    try {
+      await configureControlledLocalMode(worker, {
+        projects: [v2Project(fixtureServer.origin)],
+        activeProjectId: 'project-controlled',
+        rows: [controlledQueueRow(fixtureServer.origin, 'manual')],
+        aiBaseUrl: `${fixtureServer.origin}/ai/v1`,
+      });
+      const panel = await context.newPage();
+      await panel.goto(`chrome-extension://${extensionId}/sidepanel.html`);
+      const session = await prepareGeneratedQueueSession(panel);
+      const candidate = await candidatePage(
+        context,
+        `${fixtureServer.origin}/candidate/manual`,
+      );
+
+      if (mutation === 'form') {
+        await candidate.locator('#commentform').evaluate((element) => {
+          element.outerHTML = element.outerHTML;
+        });
+      } else {
+        await candidate.locator('#email').evaluate((element) => {
+          element.replaceWith(element.cloneNode(true));
+        });
+      }
+
+      await expect(uiAction(panel, 'fillPublishingSession', {
+        sessionId: session.id,
+        reviewedComment: session.reviewedComment,
+      })).resolves.toMatchObject({
+        active: { status: 'filled' },
+      });
+      await expect(candidate.locator('#author')).toHaveValue('Test Brand');
+      await expect(candidate.locator('#email')).toHaveValue(
+        'tester@example.invalid',
+      );
+      await expect(candidate.locator('#url')).toHaveValue(
+        'https://brand.example/',
+      );
+      await expect(candidate.locator('#comment')).toHaveValue(
+        session.reviewedComment,
+      );
       expectNoCommentPost(fixtureServer);
     } finally {
       await context.close();

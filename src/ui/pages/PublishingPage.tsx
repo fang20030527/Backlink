@@ -5,6 +5,7 @@ import type {
 } from '../../platform/publishing-workbench-controller';
 import type { UiApi, UiOverviewSnapshot } from '../api';
 import { PublishingCommentCard } from '../components/PublishingCommentCard';
+import { PublishingFillCard } from '../components/PublishingFillCard';
 import { PublishingProjectPicker } from '../components/PublishingProjectPicker';
 import { PublishingSourceCard } from '../components/PublishingSourceCard';
 import { AuditPage } from './AuditPage';
@@ -16,8 +17,10 @@ function messageFor(reason: unknown): string {
     ai_not_configured: '请先在设置中配置 AI。',
     candidate_permission_missing: '请授权当前目标站点后重试。',
     target_document_unavailable: '目标页面仍在加载或暂时无法读取，请刷新页面后重试。',
-    target_tab_missing: '找不到目标标签页，请回到网页后重新识别。',
-    target_document_changed: '页面内容或表单已变化，请重新提取。',
+    target_tab_missing: '找不到当前标签页，请切换到目标网站后重试。',
+    target_document_changed: '当前网站已变化，请刷新并重新生成评论。',
+    page_content_empty: '未提取到可用于生成评论的页面正文。',
+    form_changed: '评论表单当前不可用；已保留评论供人工使用。',
     profile_changed: '项目资料已变化，请重新选择并生成。',
     publishing_session_changed: '发布会话已变化，请重新识别页面后再生成。',
     rollback_failed: '填表失败且未完全回滚，请人工检查页面。',
@@ -43,12 +46,10 @@ function isSuccessFeedback(feedback: string): boolean {
 export function PublishingPage({
   api,
   snapshot,
-  entryRequest,
   onChanged,
 }: {
   api: UiApi;
   snapshot: UiOverviewSnapshot;
-  entryRequest?: Promise<PublishingWorkbenchSnapshot> | null;
   onChanged(): Promise<void>;
 }) {
   const [workbench, setWorkbench] =
@@ -63,19 +64,15 @@ export function PublishingPage({
 
   useEffect(() => {
     let active = true;
-    if (entryRequest) setBusy('extract');
-    const request = entryRequest ?? api.getPublishingWorkbench();
-    void request.then((value) => {
+    void api.getPublishingWorkbench().then((value) => {
       if (active) setWorkbench(value);
     }).catch((reason: unknown) => {
       if (active) setFeedback(messageFor(reason));
-    }).finally(() => {
-      if (active && entryRequest) setBusy('');
     });
     return () => {
       active = false;
     };
-  }, [api, entryRequest]);
+  }, [api]);
 
   useEffect(() => {
     const session = workbench?.active;
@@ -116,6 +113,38 @@ export function PublishingPage({
     return api.generatePublishingComment(session.id);
   }
 
+  async function fillCurrentSession(
+    sessionId: string,
+  ): Promise<PublishingWorkbenchSnapshot> {
+    try {
+      return await api.fillPublishingSession({
+        sessionId,
+        reviewedComment,
+      });
+    } catch (reason) {
+      const latest = await api.getPublishingWorkbench().catch(() => null);
+      if (latest) setWorkbench(latest);
+      throw reason;
+    }
+  }
+
+  function clearCurrentPageView(): void {
+    setWorkbench(null);
+    setArticleText('');
+    setProjectId(snapshot.activeProjectId);
+    setReviewedComment('');
+    setEmbedBodyLink(false);
+  }
+
+  function refreshCurrentPage(): void {
+    clearCurrentPageView();
+    void run(
+      'refresh',
+      () => api.extractCurrentPublishingTab(),
+      '已刷新当前网站',
+    );
+  }
+
   const session = workbench?.active ?? null;
   const draftDirty = Boolean(session && (
     articleText !== session.editedArticleText
@@ -139,6 +168,8 @@ export function PublishingPage({
     && session.status === 'review'
     && reviewedQuality?.ok
     && !draftDirty
+    && session.analysis.publishable
+    && session.analysis.form
     && !busy,
   );
 
@@ -149,7 +180,17 @@ export function PublishingPage({
           <span className="eyebrow">Semi-automatic publishing</span>
           <h1 id="publishing-title">评论发布</h1>
         </div>
-        {session?.sourceMode === 'queue' && (
+        {mode === 'current_tab' && (
+          <button
+            className="button button--ghost publishing-refresh"
+            type="button"
+            disabled={Boolean(busy)}
+            onClick={refreshCurrentPage}
+          >
+            {busy === 'refresh' ? '正在刷新…' : '↻ 刷新当前网站'}
+          </button>
+        )}
+        {mode === 'queue' && session?.sourceMode === 'queue' && (
           <span className="counter">
             {workbench?.queuePosition ?? 0} / {workbench?.queueTotal ?? 0}
           </span>
@@ -180,35 +221,42 @@ export function PublishingPage({
       </div>
 
       <p className="section-note">
-        提取页面、生成评论并自动填入表单；验证码和最终提交仍由你确认。
+        先识别页面并生成评论，再按表单能力选择自动填充或人工使用。
       </p>
 
-      {(!session || session.sourceMode !== mode) && (
+      {mode === 'queue' && (!session || session.sourceMode !== mode) && (
         <button
           className="button button--primary publishing-extract"
           type="button"
           disabled={Boolean(busy)}
           onClick={() => void run(
             'extract',
-            mode === 'queue'
-              ? () => api.prepareNextPublishingQueue()
-              : () => api.extractCurrentPublishingTab(),
+            () => api.prepareNextPublishingQueue(),
           )}
         >
-          {mode === 'queue' ? '提取队列下一条' : '识别当前页面'}
+          提取队列下一条
         </button>
       )}
 
       {!workbench && !feedback && (
-        <p className="empty-copy">正在读取发布工作台…</p>
+        <p className="empty-copy">
+          {busy === 'refresh'
+            ? '正在识别当前网站…'
+            : '正在读取发布工作台…'}
+        </p>
       )}
       {workbench && !session && (
         <p className="empty-copy">
           {mode === 'queue'
             ? '队列中没有待处理页面。'
-            : busy === 'extract'
-              ? '正在识别当前页面…'
-              : '当前页面识别失败，请点击上方按钮重试。'}
+            : '切换到目标网站后，点击右上角“刷新当前网站”。'}
+        </p>
+      )}
+      {workbench && session && session.sourceMode !== mode && (
+        <p className="empty-copy">
+          {mode === 'queue'
+            ? '点击上方按钮提取队列下一条。'
+            : '切换到目标网站后，点击右上角“刷新当前网站”。'}
         </p>
       )}
 
@@ -232,27 +280,12 @@ export function PublishingPage({
             session={session}
             reviewedComment={reviewedComment}
             onReviewedCommentChange={setReviewedComment}
-            embedBodyLink={embedBodyLink}
-            onEmbedBodyLinkChange={(value) => {
-              setEmbedBodyLink(value);
-            }}
           />
-          <div className="publishing-secondary-actions" aria-label="当前页面操作">
-            {session.sourceMode === 'current_tab' && (
-              <button
-                className="button button--ghost"
-                type="button"
-                disabled={Boolean(busy)}
-                onClick={() => void run(
-                  'extract',
-                  () => api.extractCurrentPublishingTab(),
-                  '已重新识别当前页面',
-                )}
-              >
-                重新识别
-              </button>
-            )}
-            {session.sourceMode === 'queue' && (
+          {session.sourceMode === 'queue' && (
+            <div
+              className="publishing-secondary-actions"
+              aria-label="队列页面操作"
+            >
               <button
                 className="button button--ghost"
                 type="button"
@@ -265,22 +298,22 @@ export function PublishingPage({
               >
                 跳过
               </button>
-            )}
-            {session.sourceMode === 'queue' && session.status === 'filled' && (
-              <button
-                className="button button--ghost"
-                type="button"
-                disabled={Boolean(busy)}
-                onClick={() => void run(
-                  'next',
-                  () => api.prepareNextPublishingQueue(),
-                  '已进入下一条',
-                )}
-              >
-                下一条
-              </button>
-            )}
-          </div>
+              {session.status === 'filled' && (
+                <button
+                  className="button button--ghost"
+                  type="button"
+                  disabled={Boolean(busy)}
+                  onClick={() => void run(
+                    'next',
+                    () => api.prepareNextPublishingQueue(),
+                    '已进入下一条',
+                  )}
+                >
+                  下一条
+                </button>
+              )}
+            </div>
+          )}
           {draftDirty && session.generated && (
             <p className="action-feedback action-feedback--error" role="status">
               页面正文、项目或链接方式已变化，请重新生成评论。
@@ -293,9 +326,9 @@ export function PublishingPage({
             </p>
           )}
           <div
-            className="publishing-actions"
+            className="publishing-actions publishing-generation-actions"
             role="group"
-            aria-label="发布快捷操作"
+            aria-label="评论生成操作"
           >
             <button
               className="button button--generate"
@@ -311,26 +344,6 @@ export function PublishingPage({
                 ? '生成中…'
                 : session.generated ? '重新生成评论' : '生成评论'}
             </button>
-            <button
-              className="button button--primary"
-              type="button"
-              disabled={!canFill}
-              onClick={() => void run(
-                'fill',
-                () => api.fillPublishingSession({
-                  sessionId: session.id,
-                  reviewedComment,
-                }),
-                '已填入，尚未提交',
-              )}
-            >
-              {busy === 'fill' ? '填充中…' : '自动填充'}
-            </button>
-            <span className="publishing-form-status">
-              {session.status === 'filled'
-                ? `已填入 ${session.analysis.formCount} 个表单 · 尚未提交`
-                : `已识别 ${session.analysis.formCount} 个表单 · 只填入，不提交`}
-            </span>
             {feedback && (
               <p
                 className={`action-feedback publishing-action-feedback ${
@@ -344,6 +357,18 @@ export function PublishingPage({
               </p>
             )}
           </div>
+          <PublishingFillCard
+            session={session}
+            canFill={canFill}
+            busy={busy === 'fill'}
+            embedBodyLink={embedBodyLink}
+            onEmbedBodyLinkChange={setEmbedBodyLink}
+            onFill={() => void run(
+              'fill',
+              () => fillCurrentSession(session.id),
+              '已填入，尚未提交',
+            )}
+          />
         </div>
       )}
 

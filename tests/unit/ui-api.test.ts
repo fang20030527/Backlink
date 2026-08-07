@@ -60,6 +60,7 @@ describe('runtime UI API', () => {
       [{ origins: ['https://publisher.example/*'] }],
     ]);
     expect(sendMessage.mock.calls.map(([message]) => message.action)).toEqual([
+      'clearCurrentPublishingTabs',
       'extractCurrentPublishingTab',
       'savePublishingDraft',
       'getPublishingWorkbench',
@@ -68,6 +69,33 @@ describe('runtime UI API', () => {
     expect(request).not.toHaveBeenCalledWith({
       origins: ['http://*/*', 'https://*/*'],
     });
+  });
+
+  it('clears the persisted current-tab session before requesting page access', async () => {
+    const sendMessage = vi.fn().mockResolvedValue({
+      ok: true,
+      data: { active: null, queuePosition: 0, queueTotal: 0 },
+    });
+    vi.stubGlobal('chrome', {
+      tabs: {
+        query: vi.fn().mockResolvedValue([{
+          id: 42,
+          url: 'https://current.example/article/',
+        }]),
+      },
+      permissions: {
+        contains: vi.fn().mockResolvedValue(false),
+        request: vi.fn().mockResolvedValue(false),
+      },
+      runtime: { sendMessage },
+    });
+
+    await expect(createRuntimeUiApi().extractCurrentPublishingTab())
+      .rejects.toThrow('未授予候选页面或 AI 服务的站点访问权限');
+
+    expect(sendMessage.mock.calls.map(([message]) => message.action)).toEqual([
+      'clearCurrentPublishingTabs',
+    ]);
   });
 
   it('requests only the next queued publishing Origin before claiming it', async () => {

@@ -1,8 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
 import { EXTENSION_BUILD_ID } from '../core/build';
-import type {
-  PublishingWorkbenchSnapshot,
-} from '../platform/publishing-workbench-controller';
 import {
   createRuntimeUiApi,
   type UiApi,
@@ -88,8 +85,6 @@ function normalizeOverview(
 
 export function App({ api = runtimeUiApi }: { api?: UiApi }) {
   const [active, setActive] = useState<TabId>('collection');
-  const [publishingEntryRequest, setPublishingEntryRequest] =
-    useState<Promise<PublishingWorkbenchSnapshot> | null>(null);
   const loadOverview = useCallback(async () => {
     return normalizeOverview(await api.getOverview());
   }, [api]);
@@ -98,6 +93,9 @@ export function App({ api = runtimeUiApi }: { api?: UiApi }) {
     error,
     refresh: refreshSnapshot,
   } = useOverviewPolling(loadOverview);
+  const collectionWakeKey = snapshot?.collection.tasks
+    .map((task) => `${task.id}:${task.status}:${task.updatedAt}`)
+    .join('|') ?? '';
 
   useEffect(() => {
     if (
@@ -106,7 +104,12 @@ export function App({ api = runtimeUiApi }: { api?: UiApi }) {
     ) {
       void api.wakeCollection().catch(() => undefined);
     }
-  }, [api, snapshot?.buildId, snapshot?.collection.running]);
+  }, [
+    api,
+    collectionWakeKey,
+    snapshot?.buildId,
+    snapshot?.collection.running,
+  ]);
 
   if (error) {
     return (
@@ -157,7 +160,6 @@ export function App({ api = runtimeUiApi }: { api?: UiApi }) {
       <PublishingPage
         api={api}
         snapshot={snapshot}
-        entryRequest={publishingEntryRequest}
         onChanged={async () => { await refreshSnapshot(); }}
       />
     ),
@@ -221,11 +223,6 @@ export function App({ api = runtimeUiApi }: { api?: UiApi }) {
               aria-label={tab.label}
               aria-current={active === tab.id ? 'page' : undefined}
               onClick={() => {
-                if (tab.id === 'publishing') {
-                  const request = api.extractCurrentPublishingTab();
-                  void request.catch(() => undefined);
-                  setPublishingEntryRequest(request);
-                }
                 setActive(tab.id);
               }}
             >

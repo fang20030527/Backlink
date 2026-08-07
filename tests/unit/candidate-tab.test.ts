@@ -69,6 +69,42 @@ afterEach(() => {
 });
 
 describe('candidate tab gateway', () => {
+  it('inspects the same article when its form capability has changed', async () => {
+    const noForm = analysis({
+      ...identity,
+      formFingerprint: '',
+    });
+    noForm.publishable = false;
+    noForm.skipReason = 'no_comment_form';
+    noForm.formCount = 0;
+    noForm.linkPlacement = '';
+    noForm.form = null;
+    const sendMessage = vi.fn().mockResolvedValue(noForm);
+    vi.stubGlobal('chrome', {
+      permissions: { contains: vi.fn().mockResolvedValue(true) },
+      tabs: {
+        get: vi.fn().mockResolvedValue({
+          id: 42,
+          status: 'complete',
+          url: identity.finalUrl,
+        }),
+        update: vi.fn().mockResolvedValue(undefined),
+        sendMessage,
+      },
+      scripting: { executeScript: vi.fn().mockResolvedValue([]) },
+    });
+
+    await expect(new CandidateTabGateway().inspectBound(42, identity))
+      .resolves.toMatchObject({
+        publishable: false,
+        skipReason: 'no_comment_form',
+        form: null,
+      });
+    expect(sendMessage.mock.calls.map((call) => call[1].type)).toEqual([
+      'ANALYZE_CANDIDATE',
+    ]);
+  });
+
   it('analyzes an existing authorized tab without creating, activating or closing it', async () => {
     const create = vi.fn();
     const remove = vi.fn();

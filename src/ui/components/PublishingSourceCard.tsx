@@ -20,10 +20,15 @@ export function PublishingSourceCard({
     <article className="publishing-card publishing-source-card">
       <div className="publishing-card__head">
         <div>
-          <span className="eyebrow">01 · Page context</span>
+          <span className="eyebrow">阶段一 · Page context</span>
           <h2>页面正文</h2>
         </div>
-        <span className="counter">{articleText.length} / 4000</span>
+        <div className="publishing-card__status">
+          <span className="capability-badge capability-badge--available">
+            页面内容已识别
+          </span>
+          <span className="counter">{articleText.length} / 4000</span>
+        </div>
       </div>
       <div className="publishing-page-meta">
         <strong>{session.analysis.title}</strong>

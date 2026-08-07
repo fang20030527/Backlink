@@ -64,6 +64,8 @@ export class UiController {
         .requirePublishingWorkbench().nextQueueTarget();
       case 'prepareNextPublishingQueue': return this
         .requirePublishingWorkbench().prepareNextQueue();
+      case 'clearCurrentPublishingTabs': return this
+        .requirePublishingWorkbench().clearCurrentTabs();
       case 'extractCurrentPublishingTab': return this
         .requirePublishingWorkbench()
         .extractCurrentTab(this.numberFrom(payload, 'tabId'));

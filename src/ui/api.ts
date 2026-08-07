@@ -224,6 +224,7 @@ export function createRuntimeUiApi(
       return send('prepareNextPublishingQueue');
     },
     extractCurrentPublishingTab: async () => {
+      await send('clearCurrentPublishingTabs');
       const tab = (await chrome.tabs.query({
         active: true,
         currentWindow: true,

@@ -129,6 +129,7 @@ describe('UiController bounded V2 boundary', () => {
         url: 'https://publisher.example/post/',
       }),
       prepareNextQueue: vi.fn().mockResolvedValue({ active: null }),
+      clearCurrentTabs: vi.fn().mockResolvedValue({ active: null }),
       extractCurrentTab: vi.fn().mockResolvedValue({ active: null }),
       saveDraft: vi.fn().mockResolvedValue({ active: null }),
       generate: vi.fn().mockResolvedValue({ active: null }),
@@ -141,6 +142,7 @@ describe('UiController bounded V2 boundary', () => {
     await instance.dispatch('getPublishingWorkbench');
     await instance.dispatch('getNextPublishingQueueTarget');
     await instance.dispatch('prepareNextPublishingQueue');
+    await instance.dispatch('clearCurrentPublishingTabs');
     await instance.dispatch('extractCurrentPublishingTab', { tabId: 42 });
     await instance.dispatch('savePublishingDraft', {
       sessionId: 'session-1',
@@ -162,6 +164,7 @@ describe('UiController bounded V2 boundary', () => {
       sessionId: 'session-1',
     });
 
+    expect(workbench.clearCurrentTabs).toHaveBeenCalledOnce();
     expect(workbench.extractCurrentTab).toHaveBeenCalledWith(42);
     expect(workbench.saveDraft).toHaveBeenCalledWith({
       sessionId: 'session-1',
