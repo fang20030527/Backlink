@@ -19,7 +19,7 @@ const collectionBuildId = `collection-${
 const googleOAuthClientId = requireGoogleOAuthClientId(process.env);
 const googleWebOAuthClientId = requireGoogleWebOAuthClientId(process.env);
 const testFixtureHost = process.env.ALLOW_TEST_GOOGLE_OAUTH_CLIENT_ID === 'true'
-  ? ['http://127.0.0.1/*']
+  ? ['http://127.0.0.1/*', 'http://insecure.test/*']
   : [];
 
 export default defineConfig({

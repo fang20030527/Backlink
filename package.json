@@ -15,6 +15,7 @@
     "check": "tsc --noEmit && vitest run && wxt build"
   },
   "dependencies": {
+    "@noble/hashes": "^2.3.0",
     "exceljs": "^4.4.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",

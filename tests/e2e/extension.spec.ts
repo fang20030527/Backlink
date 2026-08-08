@@ -42,6 +42,8 @@ async function launchExtension(): Promise<{
     args: [
       `--disable-extensions-except=${extensionPath}`,
       `--load-extension=${extensionPath}`,
+      '--host-resolver-rules=MAP insecure.test 127.0.0.1',
+      '--no-proxy-server',
     ],
   });
   let worker = context.serviceWorkers()[0];
@@ -59,6 +61,7 @@ interface ControlledSubmission {
 
 interface FixtureServer {
   origin: string;
+  insecureOrigin: string;
   crossOrigin: string;
   submissions(caseName: string): ControlledSubmission[];
   totalSubmissions(): number;
@@ -322,6 +325,7 @@ async function startFixtureServer(): Promise<FixtureServer> {
 
   return {
     origin,
+    insecureOrigin: origin.replace('127.0.0.1', 'insecure.test'),
     crossOrigin,
     submissions: (caseName) => structuredClone(received.get(caseName) ?? []),
     totalSubmissions: () => [...received.values()].reduce(
@@ -583,6 +587,7 @@ test('packages only approved required and optional permissions', async () => {
   expect(manifest.host_permissions).toEqual([
     'https://sheets.googleapis.com/*',
     'http://127.0.0.1/*',
+    'http://insecure.test/*',
   ]);
   expect(manifest.optional_host_permissions).toEqual([
     'http://*/*',
@@ -828,6 +833,55 @@ test('decoupled current-page publishing generates without a form and clears stat
     );
     await expect(candidate.locator('#comment')).toHaveValue(reviewed);
     expectNoCommentPost(fixtureServer);
+  } finally {
+    await context.close();
+    await fixtureServer.close();
+  }
+});
+
+test('recognizes readable content on an insecure HTTP Origin', async () => {
+  test.setTimeout(40_000);
+  const fixtureServer = await startFixtureServer();
+  const { context, extensionId, worker } = await launchExtension();
+  try {
+    await configureControlledLocalMode(worker, {
+      projects: [v2Project(fixtureServer.origin)],
+      activeProjectId: 'project-controlled',
+      rows: [],
+      aiBaseUrl: `${fixtureServer.origin}/ai/v1`,
+    });
+    const candidate = await context.newPage();
+    const candidateUrl = `${fixtureServer.insecureOrigin}/candidate/no-form`;
+    await candidate.goto(candidateUrl);
+    expect(await candidate.evaluate(() => ({
+      isSecureContext,
+      subtleType: typeof crypto.subtle,
+    }))).toEqual({
+      isSecureContext: false,
+      subtleType: 'undefined',
+    });
+    const candidateTabId = await worker.evaluate(async () => (
+      await chrome.tabs.query({ url: 'http://insecure.test/*' })
+    ).find((tab) => tab.url?.includes('/candidate/no-form'))?.id, undefined);
+    expect(candidateTabId).toBeDefined();
+
+    const panel = await context.newPage();
+    await panel.goto(`chrome-extension://${extensionId}/sidepanel.html`);
+    await panel.evaluate((tabId) => {
+      Object.defineProperty(chrome.tabs, 'query', {
+        configurable: true,
+        value: async () => [await chrome.tabs.get(tabId)],
+      });
+    }, candidateTabId!);
+    await panel.getByRole('button', { name: '发布', exact: true }).click();
+    await panel.getByRole('button', { name: '↻ 刷新当前网站' }).click();
+
+    await expect(panel.getByText('Readable article without a form', {
+      exact: true,
+    })).toBeVisible();
+    await expect(panel.getByLabel('页面正文'))
+      .toHaveValue(/preserving future choices/);
+    await expect(panel.getByText('自动填充暂不可用')).toBeVisible();
   } finally {
     await context.close();
     await fixtureServer.close();
